@@ -14,9 +14,9 @@ const SORTS = { newest: "Newest", oldest: "Oldest", updated: "Updated" };
 const FIX_TASK = (url) => `Get this pull request mergeable: ${url} Its branch is checked out here. Read the unresolved review threads, the failing CI checks and any conflicts with the base branch, then fix them. Stop before committing or pushing and tell me what you changed. Don't post anything on GitHub.`;
 const BOT_OWNER = "PostHog";
 const BULK_ACTIONS = [
-  { id: "stamp", label: "Stamp", comment: "@PostHog stamp" },
-  { id: "review", label: "Review", comment: "@PostHog review" },
-  { id: "deep", label: "Deep review", comment: "@PostHog review --deep" },
+  { id: "stamp", label: "Stamp", icon: "stamp", comment: "@PostHog stamp" },
+  { id: "review", label: "Review", icon: "eye", comment: "@PostHog review" },
+  { id: "deep", label: "Deep review", icon: "scan-eye", comment: "@PostHog review --deep" },
 ];
 const STALE_DAYS = 60;
 const ATTENTION_KEY = "pull-requests.attention";
@@ -459,7 +459,7 @@ export default class PullRequests extends View {
           .when(enabled && !armed, (el) => el.hover((s) => s.bg(t.hover)))
           .tooltip(`Comments "${action.comment}" on each selected PR`)
           .on_click((_e, cx) => this.runBulk(action, chosen, cx))
-          .when(running, (el) => el.child(icon("spinner").size(12).spin(900)))
+          .child(running ? icon("spinner").size(12).spin(900) : icon(action.icon).size(12))
           .child(running ? `Posting ${this.posting.done}/${this.posting.total}` : armed ? `Post on ${plural(chosen.length, "PR")}?` : action.label);
       }))
       .child(h_flex().id("bulk-copy").h(24).px(9).gap(6).flex_none().items_center().rounded(6).border_1().border_color(t.input).font_medium().cursor_pointer()

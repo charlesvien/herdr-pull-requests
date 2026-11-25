@@ -77,7 +77,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Selecting and bulk comments.** Only PRs in one org can be selected: `PostHog` as shipped. If none of your PRs are in that org, the checkboxes and the bulk bar never appear.
 
 - Click a row to select it. Shift-click selects the range. A stack badge selects its stack. The header checkbox selects all.
-- With a selection the header row turns into a bar: "3 selected", then Stamp, Review, Deep review and Copy, then Clear.
+- With a selection the header row turns into a bar: "3 selected", then Stamp, Review, Deep review and Copy, each with a 12px icon, then Clear.
 - Copy puts one line per selected PR on the clipboard, in list order: `- <link> <title>`. It needs one click and reads "Copied" for 1.4 seconds.
 - A comment button asks first. It turns solid and reads "Post on 3 PRs?" for 5 seconds. A second click posts.
 - While posting it reads "Posting 2/3". Success shows a toast and clears the selection.
