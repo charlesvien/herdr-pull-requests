@@ -77,8 +77,9 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Selecting and bulk comments.** Only PRs in one org can be selected: `PostHog` as shipped. If none of your PRs are in that org, the checkboxes and the bulk bar never appear.
 
 - Click a row to select it. Shift-click selects the range. A stack badge selects its stack. The header checkbox selects all.
-- With a selection the header row turns into a bar: "3 selected", then Stamp, Review and Deep review, then Clear.
-- A button asks first. It turns solid and reads "Post on 3 PRs?" for 5 seconds. A second click posts.
+- With a selection the header row turns into a bar: "3 selected", then Stamp, Review, Deep review and Copy, then Clear.
+- Copy puts one line per selected PR on the clipboard, in list order: `- <link> <title>`. It needs one click and reads "Copied" for 1.4 seconds.
+- A comment button asks first. It turns solid and reads "Post on 3 PRs?" for 5 seconds. A second click posts.
 - While posting it reads "Posting 2/3". Success shows a toast and clears the selection.
 - A failed comment shows an error toast. Only the failed PRs stay selected.
 
@@ -162,4 +163,4 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - A PR whose base is another open PR's branch sits 22px to the right of it, under a badge with the right count.
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
-- A bulk button needs two clicks. A comment that fails leaves that PR selected.
+- A comment button needs two clicks and Copy needs one. A comment that fails leaves that PR selected.

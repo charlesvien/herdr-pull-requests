@@ -21,6 +21,7 @@ const BULK_ACTIONS = [
 const STALE_DAYS = 60;
 const ATTENTION_KEY = "pull-requests.attention";
 const OPEN_KEY = "apps.open";
+const COPIED_LIST = "selection";
 const BAR = 56;
 const ACTIONS = 178;
 
@@ -266,12 +267,12 @@ export default class PullRequests extends View {
     });
   }
 
-  copy(pr, cx) {
-    cx.write_to_clipboard(pr.url);
-    this.copied = pr.id;
+  copy(key, text, cx) {
+    cx.write_to_clipboard(text);
+    this.copied = key;
     cx.notify();
     cx.timer.after(1400, (cx) => {
-      if (this.copied !== pr.id) return;
+      if (this.copied !== key) return;
       this.copied = null;
       cx.notify();
     });
@@ -345,7 +346,7 @@ export default class PullRequests extends View {
         .child(busy === "agent" ? spinner() : icon("bot").size(15))
         .child("Fix"))
       .child(button("space", terminalGlyph, live ? `Go to ${live.name}` : "Open this branch in a space", liveColor, (cx) => this.open(pr, cx, false)))
-      .child(button("copy", icon(this.copied === pr.id ? "check" : "copy").size(15), "Copy link", this.copied === pr.id ? t.accent : t.muted, (cx) => this.copy(pr, cx)))
+      .child(button("copy", icon(this.copied === pr.id ? "check" : "copy").size(15), "Copy link", this.copied === pr.id ? t.accent : t.muted, (cx) => this.copy(pr.id, pr.url, cx)))
       .child(button("github", icon("external").size(15), "Open on GitHub", t.muted, (cx) => cx.open_url(pr.url)));
   }
 
@@ -443,6 +444,7 @@ export default class PullRequests extends View {
           .child(icon("sort").size(12))
           .child(SORTS[this.sort].toUpperCase())));
 
+    const copiedList = this.copied === COPIED_LIST;
     const bulk = h_flex().flex_1().min_w(0).gap(8).items_center().text_size(12)
       .child(div().flex_none().mr(4).font_medium().child(`${chosen.length} selected`))
       .children(BULK_ACTIONS.map((action) => {
@@ -460,6 +462,12 @@ export default class PullRequests extends View {
           .when(running, (el) => el.child(icon("spinner").size(12).spin(900)))
           .child(running ? `Posting ${this.posting.done}/${this.posting.total}` : armed ? `Post on ${plural(chosen.length, "PR")}?` : action.label);
       }))
+      .child(h_flex().id("bulk-copy").h(24).px(9).gap(6).flex_none().items_center().rounded(6).border_1().border_color(t.input).font_medium().cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .tooltip("Copies a list of the selected PRs: link, then title")
+        .on_click((_e, cx) => this.copy(COPIED_LIST, chosen.map((pr) => `- ${pr.url} ${pr.title}`).join("\n"), cx))
+        .child(icon(copiedList ? "check" : "copy").size(12))
+        .child(copiedList ? "Copied" : "Copy"))
       .child(div().flex_1())
       .child(div().id("clear-selection").px(7).h(22).flex().flex_none().items_center().rounded(5).cursor_pointer().text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))

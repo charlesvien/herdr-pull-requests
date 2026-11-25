@@ -91,7 +91,8 @@ This goes in your own layout. Still on the shipped one? Clone it first with `her
 - Open it from **Apps** in the sidebar. Leave with Esc, the × in the title bar or by switching space.
 - Hide the sidebar and the app fills the whole window.
 - PRs in the PostHog org can be selected. Click a row, shift-click for a range, click a stack badge for its stack or use the header box for all of them.
-- A bulk button asks once ("Post on 3 PRs?") before it comments.
+- Stamp, Review and Deep review ask once ("Post on 3 PRs?") before they comment.
+- Copy puts the selected PRs on your clipboard as a list, one `- <link> <title>` per line.
 
 Switching space or tab closes the app by itself. To also leave when you click the space you are already in, add this line to your spaces and agents mods, right before they select:
 
