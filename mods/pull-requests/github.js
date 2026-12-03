@@ -34,6 +34,8 @@ async function gql(query, q) {
 export const postComment = (pr, body) => gh(["pr", "comment", pr.url, "--body", body]);
 export const addLabel = (pr, label) => gh(["api", "--method", "POST", `repos/${pr.repo}/issues/${pr.number}/labels`, "-f", `labels[]=${label}`]);
 
+export const markReady = (pr) => gh(["pr", "ready", pr.url]);
+
 export async function onEach(prs, act, onProgress) {
   const queue = [...prs];
   const failed = [];

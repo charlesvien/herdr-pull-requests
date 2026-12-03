@@ -79,7 +79,8 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Selecting and bulk comments.** Only PRs in one org can be selected: `PostHog` as shipped. If none of your PRs are in that org, the checkboxes and the bulk bar never appear.
 
 - Click a row to select it. Shift-click selects the range. A stack badge selects its stack. The header checkbox selects all.
-- With a selection the header row turns into a bar: "3 selected", then Stamp, Review, Deep review, Security review and Copy, each with a 12px icon, then Clear.
+- With a selection the header row turns into a bar: "3 selected", then Stamp, Review, Deep review, Security review, Ready for review and Copy, each with a 12px icon, then Clear.
+- Ready for review takes the selected drafts out of draft. It is dim when no draft is selected. It asks with "Mark 3 PRs ready?", reads "Marking 2/3" while it works and keeps the selection so a review can follow.
 - Security review adds the `security-review` label instead of commenting. It asks with "Label 3 PRs?" and reads "Labelling 2/3" while it works.
 - Copy puts one line per selected PR on the clipboard, in list order: `- <link> <title>`. It needs one click and reads "Copied" for 1.4 seconds.
 - A comment button asks first. It turns solid and reads "Post on 3 PRs?" for 5 seconds. A second click posts.
@@ -136,6 +137,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - `gh api graphql` with the search `is:pr is:open author:@me archived:false`, 60 results. One query reads title, branches, draft, fork, review decision, up to 50 review threads and the check rollup counts by state. A second reads only `mergeable`.
 - `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue posts its comment the same way.
 - `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f labels[]=<label>` for Security review, three at a time.
+- `gh pr ready <url>` for Ready for review, three at a time.
 - `git rev-parse`, `git remote get-url origin`, `git worktree list --porcelain`, `git show-ref`, `git fetch origin` and `git worktree add`.
 
 **Finding a checkout.** The repo is matched by its `origin` URL among the folders of open spaces and their sibling folders. New worktrees go to `<worktrees.directory>/<repo>/<branch>` from `settings.json`, by default `~/.herdr/worktrees`.

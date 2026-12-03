@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { spaces, panes, theme, settings, run, props, shared, setShared, notify, knownAgents, checking, nextCommand } from "herdr";
-import { fetchPrs, postComment, addLabel, onEach, arrange, attention, needsReview, ready, fixable } from "./github.js";
+import { fetchPrs, postComment, addLabel, markReady, onEach, arrange, attention, needsReview, ready, fixable } from "./github.js";
 import { Checkouts, spaceFolder } from "./checkout.js";
 
 const FILTERS = [
@@ -18,6 +18,7 @@ const BULK_ACTIONS = [
   { id: "review", label: "Review", icon: "eye", comment: "@PostHog review" },
   { id: "deep", label: "Deep review", icon: "scan-eye", comment: "@PostHog review --deep" },
   { id: "security", label: "Security review", icon: "shield", addLabel: "security-review" },
+  { id: "ready", label: "Ready for review", icon: "pull-request", ready: true },
 ];
 const QUEUE_COMMENTS = { "PostHog/posthog": "/trunk merge" };
 const STALE_DAYS = 60;
@@ -35,10 +36,42 @@ const after = (list, current) => list[(list.indexOf(current) + 1) % list.length]
 const isStale = (pr) => Date.now() - pr.updated > STALE_DAYS * 86400000;
 const hasBot = (pr) => pr.repo.startsWith(`${BOT_OWNER}/`);
 const selectableIds = (rows) => rows.filter((row) => hasBot(row.pr)).map((row) => row.pr.id);
-const bulkWords = (action) =>
-  action.comment
-    ? { tip: `Comments "${action.comment}" on each selected PR`, ask: "Post on", busy: "Posting", done: `Posted "${action.comment}" on`, failed: "Couldn't comment on" }
-    : { tip: `Adds the "${action.addLabel}" label to each selected PR`, ask: "Label", busy: "Labelling", done: `Added "${action.addLabel}" to`, failed: "Couldn't label" };
+
+function bulkKind(action) {
+  if (action.comment) {
+    return {
+      act: (pr) => postComment(pr, action.comment),
+      tip: `Comments "${action.comment}" on each selected PR`,
+      ask: (prs) => `Post on ${prs}?`,
+      busy: "Posting",
+      done: (prs) => `Posted "${action.comment}" on ${prs}`,
+      failed: (count, prs) => `Couldn't comment on ${count} of ${prs}`,
+    };
+  }
+  if (action.addLabel) {
+    return {
+      act: (pr) => addLabel(pr, action.addLabel),
+      tip: `Adds the "${action.addLabel}" label to each selected PR`,
+      ask: (prs) => `Label ${prs}?`,
+      busy: "Labelling",
+      done: (prs) => `Added "${action.addLabel}" to ${prs}`,
+      failed: (count, prs) => `Couldn't label ${count} of ${prs}`,
+    };
+  }
+  return {
+    act: async (pr) => {
+      await markReady(pr);
+      pr.draft = false;
+    },
+    applies: (pr) => pr.draft,
+    keepsSelection: true,
+    tip: "Marks each selected draft as ready for review",
+    ask: (prs) => `Mark ${prs} ready?`,
+    busy: "Marking",
+    done: (prs) => `Marked ${prs} ready for review`,
+    failed: (count, prs) => `Couldn't mark ${count} of ${prs} ready`,
+  };
+}
 
 function ago(time) {
   const seconds = Math.max(0, (Date.now() - time) / 1000);
@@ -218,21 +251,20 @@ export default class PullRequests extends View {
     return false;
   }
 
-  runBulk(action, targets, cx) {
+  runBulk(action, kind, targets, cx) {
     if (this.posting || !targets.length || !this.confirmed(action.id, cx)) return;
     this.posting = { id: action.id, done: 0, total: targets.length };
     cx.notify();
-    const words = bulkWords(action);
-    const act = action.comment ? (pr) => postComment(pr, action.comment) : (pr) => addLabel(pr, action.addLabel);
+    const prs = plural(targets.length, "PR");
     cx.spawn(async (cx) => {
-      const failed = await onEach(targets, act, (done) => {
+      const failed = await onEach(targets, kind.act, (done) => {
         this.posting.done = done;
         cx.notify();
       });
-      this.selected = new Set(failed.map((entry) => entry.pr.id));
+      if (!kind.keepsSelection) this.selected = new Set(failed.map((entry) => entry.pr.id));
       this.posting = null;
-      if (failed.length) notify({ title: `${words.failed} ${failed.length} of ${plural(targets.length, "PR")}`, body: failed[0].error, level: "error" });
-      else notify({ title: `${words.done} ${plural(targets.length, "PR")}`, level: "success" });
+      if (failed.length) notify({ title: kind.failed(failed.length, prs), body: failed[0].error, level: "error" });
+      else notify({ title: kind.done(prs), level: "success" });
       cx.notify();
     });
   }
@@ -499,18 +531,19 @@ export default class PullRequests extends View {
       .children(BULK_ACTIONS.map((action) => {
         const armed = this.armed?.id === action.id;
         const running = this.posting?.id === action.id;
-        const enabled = !this.posting;
-        const words = bulkWords(action);
+        const kind = bulkKind(action);
+        const targets = kind.applies ? chosen.filter(kind.applies) : chosen;
+        const enabled = !this.posting && targets.length > 0;
         return h_flex().id(`bulk-${action.id}`).h(24).px(9).gap(6).flex_none().items_center().rounded(6).border_1().font_medium()
           .border_color(armed ? t.solid : t.input)
           .text_color(armed ? t.solid_foreground : enabled || running ? t.foreground : t.dim)
           .when(armed, (el) => el.bg(t.solid))
           .when(enabled, (el) => el.cursor_pointer())
           .when(enabled && !armed, (el) => el.hover((s) => s.bg(t.hover)))
-          .tooltip(words.tip)
-          .on_click((_e, cx) => this.runBulk(action, chosen, cx))
+          .tooltip(targets.length ? kind.tip : "No drafts selected")
+          .on_click((_e, cx) => this.runBulk(action, kind, targets, cx))
           .child(running ? icon("spinner").size(12).spin(900) : icon(action.icon).size(12))
-          .child(running ? `${words.busy} ${this.posting.done}/${this.posting.total}` : armed ? `${words.ask} ${plural(chosen.length, "PR")}?` : action.label);
+          .child(running ? `${kind.busy} ${this.posting.done}/${this.posting.total}` : armed ? kind.ask(plural(targets.length, "PR")) : action.label);
       }))
       .child(h_flex().id("bulk-copy").h(24).px(9).gap(6).flex_none().items_center().rounded(6).border_1().border_color(t.input).font_medium().cursor_pointer()
         .hover((s) => s.bg(t.hover))
