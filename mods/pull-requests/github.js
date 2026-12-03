@@ -31,14 +31,17 @@ async function gql(query, q) {
   return JSON.parse(await gh(["api", "graphql", "-f", `q=${q}`, "-f", `query=${query}`])).data;
 }
 
-export async function commentOnAll(prs, body, onProgress) {
+export const postComment = (pr, body) => gh(["pr", "comment", pr.url, "--body", body]);
+export const addLabel = (pr, label) => gh(["api", "--method", "POST", `repos/${pr.repo}/issues/${pr.number}/labels`, "-f", `labels[]=${label}`]);
+
+export async function onEach(prs, act, onProgress) {
   const queue = [...prs];
   const failed = [];
   let done = 0;
   const worker = async () => {
     for (let pr = queue.shift(); pr; pr = queue.shift()) {
       try {
-        await gh(["pr", "comment", pr.url, "--body", body]);
+        await act(pr);
       } catch (error) {
         failed.push({ pr, error: String(error?.message ?? error) });
       }

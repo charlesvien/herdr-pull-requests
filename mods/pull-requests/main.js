@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { spaces, panes, theme, settings, run, props, shared, setShared, notify, knownAgents, checking, nextCommand } from "herdr";
-import { fetchPrs, commentOnAll, arrange, attention, needsReview, ready, fixable } from "./github.js";
+import { fetchPrs, postComment, addLabel, onEach, arrange, attention, needsReview, ready, fixable } from "./github.js";
 import { Checkouts, spaceFolder } from "./checkout.js";
 
 const FILTERS = [
@@ -17,6 +17,7 @@ const BULK_ACTIONS = [
   { id: "stamp", label: "Stamp", icon: "stamp", comment: "@PostHog stamp" },
   { id: "review", label: "Review", icon: "eye", comment: "@PostHog review" },
   { id: "deep", label: "Deep review", icon: "scan-eye", comment: "@PostHog review --deep" },
+  { id: "security", label: "Security review", icon: "shield", addLabel: "security-review" },
 ];
 const STALE_DAYS = 60;
 const ATTENTION_KEY = "pull-requests.attention";
@@ -32,6 +33,10 @@ const after = (list, current) => list[(list.indexOf(current) + 1) % list.length]
 const isStale = (pr) => Date.now() - pr.updated > STALE_DAYS * 86400000;
 const hasBot = (pr) => pr.repo.startsWith(`${BOT_OWNER}/`);
 const selectableIds = (rows) => rows.filter((row) => hasBot(row.pr)).map((row) => row.pr.id);
+const bulkWords = (action) =>
+  action.comment
+    ? { tip: `Comments "${action.comment}" on each selected PR`, ask: "Post on", busy: "Posting", done: `Posted "${action.comment}" on`, failed: "Couldn't comment on" }
+    : { tip: `Adds the "${action.addLabel}" label to each selected PR`, ask: "Label", busy: "Labelling", done: `Added "${action.addLabel}" to`, failed: "Couldn't label" };
 
 function ago(time) {
   const seconds = Math.max(0, (Date.now() - time) / 1000);
@@ -210,15 +215,17 @@ export default class PullRequests extends View {
     this.armed = null;
     this.posting = { id: action.id, done: 0, total: targets.length };
     cx.notify();
+    const words = bulkWords(action);
+    const act = action.comment ? (pr) => postComment(pr, action.comment) : (pr) => addLabel(pr, action.addLabel);
     cx.spawn(async (cx) => {
-      const failed = await commentOnAll(targets, action.comment, (done) => {
+      const failed = await onEach(targets, act, (done) => {
         this.posting.done = done;
         cx.notify();
       });
       this.selected = new Set(failed.map((entry) => entry.pr.id));
       this.posting = null;
-      if (failed.length) notify({ title: `Couldn't comment on ${failed.length} of ${plural(targets.length, "PR")}`, body: failed[0].error, level: "error" });
-      else notify({ title: `Posted "${action.comment}" on ${plural(targets.length, "PR")}`, level: "success" });
+      if (failed.length) notify({ title: `${words.failed} ${failed.length} of ${plural(targets.length, "PR")}`, body: failed[0].error, level: "error" });
+      else notify({ title: `${words.done} ${plural(targets.length, "PR")}`, level: "success" });
       cx.notify();
     });
   }
@@ -451,16 +458,17 @@ export default class PullRequests extends View {
         const armed = this.armed?.id === action.id;
         const running = this.posting?.id === action.id;
         const enabled = !this.posting;
+        const words = bulkWords(action);
         return h_flex().id(`bulk-${action.id}`).h(24).px(9).gap(6).flex_none().items_center().rounded(6).border_1().font_medium()
           .border_color(armed ? t.solid : t.input)
           .text_color(armed ? t.solid_foreground : enabled || running ? t.foreground : t.dim)
           .when(armed, (el) => el.bg(t.solid))
           .when(enabled, (el) => el.cursor_pointer())
           .when(enabled && !armed, (el) => el.hover((s) => s.bg(t.hover)))
-          .tooltip(`Comments "${action.comment}" on each selected PR`)
+          .tooltip(words.tip)
           .on_click((_e, cx) => this.runBulk(action, chosen, cx))
           .child(running ? icon("spinner").size(12).spin(900) : icon(action.icon).size(12))
-          .child(running ? `Posting ${this.posting.done}/${this.posting.total}` : armed ? `Post on ${plural(chosen.length, "PR")}?` : action.label);
+          .child(running ? `${words.busy} ${this.posting.done}/${this.posting.total}` : armed ? `${words.ask} ${plural(chosen.length, "PR")}?` : action.label);
       }))
       .child(h_flex().id("bulk-copy").h(24).px(9).gap(6).flex_none().items_center().rounded(6).border_1().border_color(t.input).font_medium().cursor_pointer()
         .hover((s) => s.bg(t.hover))
