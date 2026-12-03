@@ -19,12 +19,14 @@ const BULK_ACTIONS = [
   { id: "deep", label: "Deep review", icon: "scan-eye", comment: "@PostHog review --deep" },
   { id: "security", label: "Security review", icon: "shield", addLabel: "security-review" },
 ];
+const QUEUE_COMMENTS = { "PostHog/posthog": "/trunk merge" };
 const STALE_DAYS = 60;
 const ATTENTION_KEY = "pull-requests.attention";
 const OPEN_KEY = "apps.open";
 const COPIED_LIST = "selection";
 const BAR = 56;
-const ACTIONS = 178;
+const ACTIONS = 270;
+const QUEUE = 86;
 
 const icon = (name) => svg(`mods/pull-requests/${name}.svg`).flex_none();
 const alpha = (color, hex) => (color?.length === 7 ? color + hex : color);
@@ -78,6 +80,7 @@ export default class PullRequests extends View {
     this.tried = 0;
     this.busy = {};
     this.copied = null;
+    this.queued = new Set();
     this.selected = new Set();
     this.anchor = null;
     this.armed = null;
@@ -199,20 +202,24 @@ export default class PullRequests extends View {
     this.select(ids, !ids.every((id) => this.selected.has(id)), cx);
   }
 
-  runBulk(action, targets, cx) {
-    if (this.posting || !targets.length) return;
-    if (this.armed?.id !== action.id) {
-      const armed = { id: action.id };
-      this.armed = armed;
-      cx.notify();
-      cx.timer.after(5000, (cx) => {
-        if (this.armed !== armed) return;
-        this.armed = null;
-        cx.notify();
-      });
-      return;
+  confirmed(id, cx) {
+    if (this.armed?.id === id) {
+      this.armed = null;
+      return true;
     }
-    this.armed = null;
+    const armed = { id };
+    this.armed = armed;
+    cx.notify();
+    cx.timer.after(5000, (cx) => {
+      if (this.armed !== armed) return;
+      this.armed = null;
+      cx.notify();
+    });
+    return false;
+  }
+
+  runBulk(action, targets, cx) {
+    if (this.posting || !targets.length || !this.confirmed(action.id, cx)) return;
     this.posting = { id: action.id, done: 0, total: targets.length };
     cx.notify();
     const words = bulkWords(action);
@@ -227,6 +234,24 @@ export default class PullRequests extends View {
       if (failed.length) notify({ title: `${words.failed} ${failed.length} of ${plural(targets.length, "PR")}`, body: failed[0].error, level: "error" });
       else notify({ title: `${words.done} ${plural(targets.length, "PR")}`, level: "success" });
       cx.notify();
+    });
+  }
+
+  queue(pr, cx) {
+    if (this.busy[pr.id] || !this.confirmed(`queue-${pr.id}`, cx)) return;
+    this.busy[pr.id] = "queue";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await postComment(pr, QUEUE_COMMENTS[pr.repo]);
+        this.queued.add(pr.id);
+        notify({ title: `Queued ${pr.repo}#${pr.number}`, level: "success" });
+      } catch (error) {
+        notify({ title: `Couldn't queue ${pr.repo}#${pr.number}`, body: String(error?.message ?? error), level: "error" });
+      } finally {
+        delete this.busy[pr.id];
+        cx.notify();
+      }
     });
   }
 
@@ -340,9 +365,14 @@ export default class PullRequests extends View {
         .child(glyph);
     const liveColor = live ? ({ working: t.working, blocked: t.blocked, done: t.done }[live.status] ?? t.accent) : t.muted;
     const terminalGlyph = busy === "space" || live?.status === "working" ? spinner() : icon("terminal").size(15);
+    const queueComment = QUEUE_COMMENTS[pr.repo];
+    const queued = this.queued.has(pr.id);
+    const asking = this.armed?.id === `queue-${pr.id}`;
+    const canQueue = Boolean(queueComment) && !queued && !pr.draft;
+    const queueTip = queued ? "Submitted to the merge queue" : !queueComment ? "This repo has no merge queue" : pr.draft ? "Drafts can't be queued" : `Comments "${queueComment}" to submit this PR to the merge queue`;
     return h_flex().id(`actions-${pr.id}`).flex_none().w(ACTIONS).justify_end().gap(2).items_center().cursor_default()
       .on_click((_e, cx) => cx.stop_propagation())
-      .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).mr(4).gap(6).flex_none().items_center().rounded(6).font_medium()
+      .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
         .text_color(enabled ? t.foreground : t.dim)
         .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)))
         .tooltip(enabled ? "Start an agent that gets this PR mergeable" : "Nothing to fix")
@@ -352,6 +382,18 @@ export default class PullRequests extends View {
         })
         .child(busy === "agent" ? spinner() : icon("bot").size(15))
         .child("Fix"))
+      .child(h_flex().id(`queue-${pr.id}`).h(28).w(QUEUE).mr(4).gap(6).flex_none().items_center().justify_center().rounded(6).font_medium()
+        .text_color(asking ? t.solid_foreground : queued ? t.accent : canQueue ? t.foreground : t.dim)
+        .when(asking, (el) => el.bg(t.solid))
+        .when(canQueue, (el) => el.cursor_pointer())
+        .when(canQueue && !asking, (el) => el.hover((s) => s.bg(t.selected)))
+        .tooltip(queueTip)
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          if (canQueue) this.queue(pr, cx);
+        })
+        .child(busy === "queue" ? spinner() : icon(queued ? "check" : "git-merge").size(15))
+        .child(asking ? "Queue?" : queued ? "Queued" : "Queue"))
       .child(button("space", terminalGlyph, live ? `Go to ${live.name}` : "Open this branch in a space", liveColor, (cx) => this.open(pr, cx, false)))
       .child(button("copy", icon(this.copied === pr.id ? "check" : "copy").size(15), "Copy link", this.copied === pr.id ? t.accent : t.muted, (cx) => this.copy(pr.id, pr.url, cx)))
       .child(button("github", icon("external").size(15), "Open on GitHub", t.muted, (cx) => cx.open_url(pr.url)));
@@ -408,7 +450,7 @@ export default class PullRequests extends View {
     const selectable = selectableIds(rows);
     const chosen = rows.filter((row) => hasBot(row.pr) && this.selected.has(row.pr.id)).map((row) => row.pr);
     const compact = this.width < 940;
-    const cols = { select: selectable.length > 0, bar: this.width >= 1040, status: this.width >= 1040 ? 310 : 246, updated: this.width >= 820 ? 84 : 0 };
+    const cols = { select: selectable.length > 0, bar: this.width >= 1130, status: this.width >= 1130 ? 310 : 246, updated: this.width >= 910 ? 84 : 0 };
     const paneList = panes();
     const empty = needle ? `Nothing matches "${this.query.trim()}"` : this.prs ? filter.empty : this.loading ? "Loading pull requests…" : "";
 

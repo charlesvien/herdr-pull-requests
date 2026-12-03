@@ -35,7 +35,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 - A 24px checks pill: "Ready" in green, "206/259 running" in blue (`ansi4`) with a spinner, "2 failing" in red, "Conflicts" in red or "No checks" in `dim`. On wide windows it ends with a 56 by 5px progress bar.
 - An amber pill with a count when review threads are unresolved.
 - When it last changed: "30m ago".
-- Four actions in a 178px column: Fix, a terminal icon, copy and open.
+- Five actions in a 270px column: Fix, Queue, a terminal icon, copy and open.
 
 Every pill uses the same recipe: its color for text, 35% alpha for the border and 12% alpha for the fill.
 
@@ -62,8 +62,10 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Row actions.**
 
 - Fix is lit when CI fails, changes were requested, the PR conflicts or threads are unresolved. It starts the first installed agent on the PR's branch with a task to get it mergeable. The task tells the agent to stop before committing or pushing.
+- Queue submits the PR to the merge queue by commenting on it: `/trunk merge` on `PostHog/posthog` as shipped. It is dim on drafts and on repos with no queue comment set.
+- Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts. After that it reads "Queued" until the mod reloads.
 - The terminal icon goes to the space on that branch or opens one.
-- Both reuse the worktree that has the branch checked out. If there is none they create one and say so in a toast.
+- Fix and the terminal icon reuse the worktree that has the branch checked out. If there is none they create one and say so in a toast.
 - Copy puts the PR link on the clipboard and shows a check for 1.4 seconds.
 - Open hands the PR to the browser.
 
@@ -132,7 +134,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Programs run.**
 
 - `gh api graphql` with the search `is:pr is:open author:@me archived:false`, 60 results. One query reads title, branches, draft, fork, review decision, up to 50 review threads and the check rollup counts by state. A second reads only `mergeable`.
-- `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`.
+- `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue posts its comment the same way.
 - `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f labels[]=<label>` for Security review, three at a time.
 - `git rev-parse`, `git remote get-url origin`, `git worktree list --porcelain`, `git show-ref`, `git fetch origin` and `git worktree add`.
 
@@ -165,4 +167,4 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - A PR whose base is another open PR's branch sits 22px to the right of it, under a badge with the right count.
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
-- A comment button needs two clicks and Copy needs one. A comment that fails leaves that PR selected.
+- Queue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.

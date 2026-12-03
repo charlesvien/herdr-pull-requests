@@ -25,6 +25,7 @@
 - **Status at a glance.** Review state, CI progress, conflicts and unresolved threads on every row.
 - **Three filters.** Needs attention, Needs review and Ready to merge, each with a live count.
 - **Fix.** Starts an agent on the PR's branch to get it mergeable. It reuses the worktree for that branch or makes one.
+- **Queue.** Submits a PR to the merge queue from its row after a confirm click.
 - **Jump to the branch.** The terminal button opens the space on that branch and shows when an agent is working there.
 - **Bulk bot comments.** On PRs in the PostHog org, select many and post a review bot command on all of them after a confirm click. Security review adds the `security-review` label instead. Other repos never show the checkboxes.
 - **Sidebar count.** The Apps entry shows how many PRs need attention.
@@ -94,6 +95,7 @@ This goes in your own layout. Still on the shipped one? Clone it first with `her
 - Stamp, Review and Deep review ask once ("Post on 3 PRs?") before they comment.
 - Security review adds the `security-review` label to the selected PRs. It asks once too.
 - Copy puts the selected PRs on your clipboard as a list, one `- <link> <title>` per line.
+- Queue on a row submits that PR to the merge queue. It asks once ("Queue?") and then comments `/trunk merge`.
 
 Switching space or tab closes the app by itself. To also leave when you click the space you are already in, add this line to your spaces and agents mods, right before they select:
 
@@ -119,6 +121,7 @@ Nothing is bound by default. These commands work in `keys.json`:
 The settings sit at the top of `mods/pull-requests/main.js`.
 
 - `BULK_ACTIONS`: what the bulk buttons do. Each one posts its `comment` or adds its `addLabel` label.
+- `QUEUE_COMMENTS`: the comment that submits a PR to the merge queue, per repo. Repos not listed get a dim Queue button.
 - `BOT_OWNER`: the org whose PRs get checkboxes and bulk comments.
 - `FIX_TASK`: the first message the Fix agent gets. By default it stops before committing or pushing.
 - `STALE_DAYS`: PRs quieter than this fold away at the bottom of the list.
