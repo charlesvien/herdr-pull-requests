@@ -22,10 +22,10 @@
 ## What it does
 
 - **Stacks as trees.** PRs that build on each other nest under a "STACK OF n" badge.
-- **Status at a glance.** Review state, CI progress, conflicts and unresolved threads on every row.
+- **Status at a glance.** Review state, CI progress, merge queue, conflicts and unresolved threads on every row.
 - **Three filters.** Needs attention, Needs review and Ready to merge, each with a live count.
 - **Fix.** Starts an agent on the PR's branch to get it mergeable. It reuses the worktree for that branch or makes one.
-- **Queue.** Submits a PR to the merge queue from its row after a confirm click.
+- **Queue.** Submits a PR to the merge queue from its row after a confirm click. The row then says where it is in the queue.
 - **Jump to the branch.** The terminal button opens the space on that branch and shows when an agent is working there.
 - **Bulk bot comments.** On PRs in the PostHog org, select many and post a review bot command on all of them after a confirm click. Security review adds the `security-review` label instead. Other repos never show the checkboxes.
 - **Sidebar count.** The Apps entry shows how many PRs need attention.
@@ -97,6 +97,7 @@ This goes in your own layout. Still on the shipped one? Clone it first with `her
 - Ready for review takes the selected drafts out of draft. It asks once and keeps the selection, so you can request a review next.
 - Copy puts the selected PRs on your clipboard as a list, one `- <link> <title>` per line.
 - Queue on a row submits that PR to the merge queue. It asks once ("Queue?") and then comments `/trunk merge`.
+- A PR in the merge queue reads "In merge queue", "Testing in queue" or "Merging soon" instead of "Ready". It leaves the Ready to merge filter until it merges or drops out.
 
 Switching space or tab closes the app by itself. To also leave when you click the space you are already in, add this line to your spaces and agents mods, right before they select:
 

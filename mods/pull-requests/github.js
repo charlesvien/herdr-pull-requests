@@ -11,6 +11,9 @@ commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts {
 const LIST = `query($q: String!) { search(query: $q, type: ISSUE, first: 60) { nodes { ... on PullRequest { ${FIELDS} } } } }`;
 // mergeable alone takes GitHub several seconds, so it loads beside the list instead of inside it.
 const MERGEABLE = `query($q: String!) { search(query: $q, type: ISSUE, first: 60) { nodes { ... on PullRequest { id mergeable } } } }`;
+const COMMENTS = `query($q: String!) { search(query: $q, type: ISSUE, first: 60) { nodes { ... on PullRequest { id comments(first: 100) { nodes { id author { login } } } } } } }`;
+const QUEUE_BOT = "trunk-io";
+const QUEUE_STATES = { submitted: /It will be added to the merge queue/, testing: /Running tests/, merging: /will be merged soon/ };
 
 const PASSED = new Set(["SUCCESS", "SKIPPED", "NEUTRAL", "COMPLETED"]);
 const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"]);
@@ -28,7 +31,7 @@ async function gh(args) {
 }
 
 async function gql(query, q) {
-  return JSON.parse(await gh(["api", "graphql", "-f", `q=${q}`, "-f", `query=${query}`])).data;
+  return JSON.parse(await gh(["api", "graphql", "-f", `query=${query}`, ...(q ? ["-f", `q=${q}`] : [])])).data;
 }
 
 export const postComment = (pr, body) => gh(["pr", "comment", pr.url, "--body", body]);
@@ -87,7 +90,24 @@ async function latestChecks(pr) {
   return checks;
 }
 
-function toPr(node, conflicts) {
+// The queue bot reports only by rewriting its one comment, which offers the submit checkbox whenever the PR is out of the queue.
+function queueState(body) {
+  if (/PR Submit Checkbox|merged successfully/i.test(body)) return null;
+  return Object.keys(QUEUE_STATES).find((state) => QUEUE_STATES[state].test(body)) ?? "waiting";
+}
+
+async function queueStates() {
+  const prOf = new Map();
+  for (const node of (await gql(COMMENTS, SEARCH)).search.nodes) {
+    const comment = node.comments?.nodes.find((comment) => comment.author?.login === QUEUE_BOT);
+    if (comment) prOf.set(comment.id, node.id);
+  }
+  if (!prOf.size) return new Map();
+  const comments = (await gql(`query { nodes(ids: ${JSON.stringify([...prOf.keys()])}) { ... on IssueComment { id body } } }`)).nodes;
+  return new Map(comments.filter(Boolean).map((comment) => [prOf.get(comment.id), queueState(comment.body)]));
+}
+
+function toPr(node, conflicts, queue) {
   const commit = node.commits?.nodes?.[0]?.commit;
   return {
     id: node.id,
@@ -107,13 +127,14 @@ function toPr(node, conflicts) {
     sha: commit?.oid,
     checks: checksOf(commit?.statusCheckRollup),
     conflicts,
+    queue,
   };
 }
 
 export async function fetchPrs() {
-  const [list, merge] = await Promise.all([gql(LIST, SEARCH), gql(MERGEABLE, SEARCH).catch(() => null)]);
+  const [list, merge, queues] = await Promise.all([gql(LIST, SEARCH), gql(MERGEABLE, SEARCH).catch(() => null), queueStates().catch(() => null)]);
   const conflicting = new Set((merge?.search.nodes ?? []).filter((node) => node.mergeable === "CONFLICTING").map((node) => node.id));
-  const prs = list.search.nodes.filter((node) => node.id).map((node) => toPr(node, conflicting.has(node.id)));
+  const prs = list.search.nodes.filter((node) => node.id).map((node) => toPr(node, conflicting.has(node.id), queues?.get(node.id) ?? null));
   await onEach(
     prs.filter((pr) => pr.checks.failed > 0),
     async (pr) => {
@@ -125,7 +146,7 @@ export async function fetchPrs() {
 
 export const attention = (pr) => pr.checks.state === "failing" || pr.review === "changes" || pr.conflicts;
 export const needsReview = (pr) => pr.review === "required" && !pr.draft;
-export const ready = (pr) => pr.review === "approved" && !pr.draft && !pr.conflicts && (pr.checks.state === "passing" || pr.checks.state === "none");
+export const ready = (pr) => pr.review === "approved" && !pr.draft && !pr.conflicts && !pr.queue && (pr.checks.state === "passing" || pr.checks.state === "none");
 export const fixable = (pr) => attention(pr) || pr.threads > 0;
 
 export function arrange(prs, sort, match) {

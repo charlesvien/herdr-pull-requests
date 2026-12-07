@@ -33,6 +33,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 - Drafts carry a "DRAFT" badge on the `raised` color.
 - A 30 by 24px review pill: green check for approved, red alert for changes requested, amber eye for waiting, `dim` eye when no review is required.
 - A 24px checks pill: "Ready" in green, "206/259 running" in blue (`ansi4`) with a spinner, "2 failing" in red, "Conflicts" in red or "No checks" in `dim`. On wide windows it ends with a 56 by 5px progress bar.
+- A PR in the merge queue says so in that pill instead of "Ready", in cyan (`ansi6`): "Submitted to queue", "In merge queue", "Testing in queue" with a spinner or "Merging soon". Conflicts and failing checks still win.
 - An amber pill with a count when review threads are unresolved.
 - When it last changed: "30m ago".
 - Five actions in a 270px column: Fix, Queue, a terminal icon, copy and open.
@@ -63,7 +64,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 
 - Fix is lit when CI fails, changes were requested, the PR conflicts or threads are unresolved. It starts the first installed agent on the PR's branch with a task to get it mergeable. The task tells the agent to stop before committing or pushing.
 - Queue submits the PR to the merge queue by commenting on it: `/trunk merge` on `PostHog/posthog` as shipped. It is dim on drafts and on repos with no queue comment set.
-- Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts. After that it reads "Queued" until the mod reloads.
+- Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts. It reads "Queued" for as long as the PR is in the queue.
 - The terminal icon goes to the space on that branch or opens one.
 - Fix and the terminal icon reuse the worktree that has the branch checked out. If there is none they create one and say so in a toast.
 - Copy puts the PR link on the clipboard and shows a check for 1.4 seconds.
@@ -71,7 +72,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 
 **Finding things.**
 
-- The filter is exclusive and remembered. Needs attention means failing CI, changes requested or conflicts. Needs review means review is required on a PR that is not a draft. Ready to merge means approved, not a draft, no conflicts and CI passing or absent.
+- The filter is exclusive and remembered. Needs attention means failing CI, changes requested or conflicts. Needs review means review is required on a PR that is not a draft. Ready to merge means approved, not a draft, no conflicts, not in the merge queue and CI passing or absent.
 - The sort toggle cycles Newest, Oldest and Updated. Stacks move as one.
 - Search matches title, `repo#number`, `@author` and branch. It also searches the hidden old PRs.
 - Esc in the search field leaves the field first.
@@ -87,7 +88,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - While posting it reads "Posting 2/3". Success shows a toast and clears the selection.
 - A failed comment or label shows an error toast. Only the failed PRs stay selected.
 
-**Refreshing.** Every minute while any CI is running, every three minutes otherwise and every five while the app is closed. The refresh button fetches now and spins while it does.
+**Refreshing.** Every minute while any CI is running or a PR is in the merge queue, every three minutes otherwise and every five while the app is closed. The refresh button fetches now and spins while it does.
 
 ## Built from
 
@@ -135,6 +136,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Programs run.**
 
 - `gh api graphql` with the search `is:pr is:open author:@me archived:false`, 60 results. One query reads title, branches, draft, fork, review decision, up to 50 review threads and the check rollup counts by state. A second reads only `mergeable`.
+- Two more `gh api graphql` calls for the merge queue. The first lists who wrote each PR's first 100 comments. The second reads the body of the one comment per PR written by `trunk-io`.
 - `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue posts its comment the same way.
 - `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f labels[]=<label>` for Security review, three at a time.
 - `gh pr ready <url>` for Ready for review, three at a time.
@@ -151,6 +153,8 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 
 - Keep `mergeable` out of the main query. Together with the check rollups GitHub answers 502. Fetch it beside the list and carry on without it if it fails.
 - The check rollup counts superseded runs too. One cancelled duplicate makes a green PR read as failing. Recount those PRs with `gh pr checks`, which keeps only the latest run of each check. Then drop a cancelled check when its workflow has a newer run on the same commit: a cancelled matrix job keeps its template name, so no newer check matches it. The run id is in the check's link.
+- Trunk reports the merge queue only by rewriting its one comment on the PR. That comment can sit anywhere in the thread, so find it by author. It carries its submit checkbox ("PR Submit Checkbox") whenever the PR is out of the queue. Test for the checkbox, not the status sentence: Trunk has more than twenty of those.
+- Trunk takes a few seconds to answer a Queue click. Show the PR as submitted for 30 seconds even when a fetch says otherwise.
 - `window_drag` belongs on the title bar block only. On the body, a double click on a row maximizes the window.
 - Every control inside a row must call `cx.stop_propagation()` in its click. Without it the click also toggles the row.
 - A PR from a fork is never a parent. Fork branches are often called `main` and would adopt every PR based on `main`.
@@ -160,7 +164,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - `<mod>.<command>` only reaches copies on screen. With the sidebar hidden and the app closed, `apps.pull-requests` reaches nothing.
 - `flex_shrink()` needs a number.
 - Skip the fetch while `checking()` is true.
-- Limits: 60 PRs, 50 review threads per PR, this computer only.
+- Limits: 60 PRs, 50 review threads and 100 comments per PR, this computer only.
 
 ## Done when
 
@@ -171,4 +175,5 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - A PR whose base is another open PR's branch sits 22px to the right of it, under a badge with the right count.
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
+- A PR in the merge queue names its queue state in the checks pill, reads "Queued" on its button and is not counted in Ready to merge.
 - Queue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.

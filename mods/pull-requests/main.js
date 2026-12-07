@@ -21,6 +21,13 @@ const BULK_ACTIONS = [
   { id: "ready", label: "Ready for review", icon: "pull-request", ready: true },
 ];
 const QUEUE_COMMENTS = { "PostHog/posthog": "/trunk merge" };
+const QUEUE_LABELS = {
+  submitted: ["Submitted to queue", "Joins the merge queue once its required checks and approvals pass"],
+  waiting: ["In merge queue", "Waiting for its turn to be tested"],
+  testing: ["Testing in queue", "The merge queue is testing it"],
+  merging: ["Merging soon", "Passed the merge queue tests"],
+};
+const QUEUE_GRACE = 30000;
 const STALE_DAYS = 60;
 const ATTENTION_KEY = "pull-requests.attention";
 const OPEN_KEY = "apps.open";
@@ -113,7 +120,7 @@ export default class PullRequests extends View {
     this.tried = 0;
     this.busy = {};
     this.copied = null;
-    this.queued = new Set();
+    this.queued = new Map();
     this.selected = new Set();
     this.anchor = null;
     this.armed = null;
@@ -157,7 +164,7 @@ export default class PullRequests extends View {
     if (checking() || this.loading) return false;
     const age = Date.now() - this.tried;
     if (!this.visible()) return age >= 300000;
-    return age >= ((this.prs ?? []).some((pr) => pr.checks.state === "running") ? 60000 : 180000);
+    return age >= ((this.prs ?? []).some((pr) => pr.checks.state === "running" || pr.queue) ? 60000 : 180000);
   }
 
   refresh(cx) {
@@ -167,6 +174,7 @@ export default class PullRequests extends View {
     cx.spawn(async (cx) => {
       try {
         this.prs = await fetchPrs();
+        this.keepQueued();
         this.error = null;
         const open = new Set(this.prs.map((pr) => pr.id));
         this.selected = new Set([...this.selected].filter((id) => open.has(id)));
@@ -269,6 +277,11 @@ export default class PullRequests extends View {
     });
   }
 
+  // A fetch that began before the queue bot answered would undo the click.
+  keepQueued() {
+    for (const pr of this.prs ?? []) if (!pr.queue && Date.now() - (this.queued.get(pr.id) ?? 0) < QUEUE_GRACE) pr.queue = "submitted";
+  }
+
   queue(pr, cx) {
     if (this.busy[pr.id] || !this.confirmed(`queue-${pr.id}`, cx)) return;
     this.busy[pr.id] = "queue";
@@ -276,7 +289,8 @@ export default class PullRequests extends View {
     cx.spawn(async (cx) => {
       try {
         await postComment(pr, QUEUE_COMMENTS[pr.repo]);
-        this.queued.add(pr.id);
+        this.queued.set(pr.id, Date.now());
+        this.keepQueued();
         notify({ title: `Queued ${pr.repo}#${pr.number}`, level: "success" });
       } catch (error) {
         notify({ title: `Couldn't queue ${pr.repo}#${pr.number}`, body: String(error?.message ?? error), level: "error" });
@@ -363,19 +377,22 @@ export default class PullRequests extends View {
 
   checksPill(pr, t, c, bar) {
     const checks = pr.checks;
-    const running = checks.state === "running" && !pr.conflicts;
-    const [name, color, label] = pr.conflicts
+    const queued = QUEUE_LABELS[pr.queue];
+    const [name, color, label, tip] = pr.conflicts
       ? ["circle-alert", c.bad, "Conflicts"]
       : checks.state === "failing"
         ? ["circle-x", c.bad, checks.failed ? `${checks.failed} failing` : "Failing"]
-        : running
-          ? ["spinner", c.run, `${checks.passed}/${checks.total} running`]
-          : checks.state === "passing"
-            ? ["circle-check", c.ok, "Ready"]
-            : ["circle-dashed", t.dim, "No checks"];
+        : queued
+          ? [pr.queue === "testing" ? "spinner" : "git-merge", c.queue, ...queued]
+          : checks.state === "running"
+            ? ["spinner", c.run, `${checks.passed}/${checks.total} running`]
+            : checks.state === "passing"
+              ? ["circle-check", c.ok, "Ready"]
+              : ["circle-dashed", t.dim, "No checks"];
     const share = (count) => Math.round((BAR * count) / checks.total);
-    return this.pill(color).px(8).gap(7)
-      .child(running ? icon(name).size(13).spin(900) : icon(name).size(14))
+    return this.pill(color).id(`checks-${pr.id}`).px(8).gap(7)
+      .when(Boolean(tip), (el) => el.tooltip(tip))
+      .child(name === "spinner" ? icon(name).size(13).spin(900) : icon(name).size(14))
       .child(label)
       .when(bar && checks.total > 0, (el) =>
         el.child(h_flex().w(BAR).h(5).flex_none().rounded(3).overflow_hidden().bg(alpha(color, "40"))
@@ -398,10 +415,10 @@ export default class PullRequests extends View {
     const liveColor = live ? ({ working: t.working, blocked: t.blocked, done: t.done }[live.status] ?? t.accent) : t.muted;
     const terminalGlyph = busy === "space" || live?.status === "working" ? spinner() : icon("terminal").size(15);
     const queueComment = QUEUE_COMMENTS[pr.repo];
-    const queued = this.queued.has(pr.id);
+    const queued = Boolean(pr.queue);
     const asking = this.armed?.id === `queue-${pr.id}`;
     const canQueue = Boolean(queueComment) && !queued && !pr.draft;
-    const queueTip = queued ? "Submitted to the merge queue" : !queueComment ? "This repo has no merge queue" : pr.draft ? "Drafts can't be queued" : `Comments "${queueComment}" to submit this PR to the merge queue`;
+    const queueTip = queued ? "Already submitted to the merge queue" : !queueComment ? "This repo has no merge queue" : pr.draft ? "Drafts can't be queued" : `Comments "${queueComment}" to submit this PR to the merge queue`;
     return h_flex().id(`actions-${pr.id}`).flex_none().w(ACTIONS).justify_end().gap(2).items_center().cursor_default()
       .on_click((_e, cx) => cx.stop_propagation())
       .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
@@ -471,7 +488,7 @@ export default class PullRequests extends View {
       if (opened) cx.timer.after(0, () => this.handle.focus());
     }
 
-    const c = { ok: t.ansi2, run: t.ansi4, warn: t.ansi3, bad: t.ansi1, stack: t.ansi5 };
+    const c = { ok: t.ansi2, run: t.ansi4, warn: t.ansi3, bad: t.ansi1, stack: t.ansi5, queue: t.ansi6 };
     const all = this.prs ?? [];
     const stale = all.filter(isStale).length;
     const scoped = this.showStale ? all : all.filter((pr) => !isStale(pr));
