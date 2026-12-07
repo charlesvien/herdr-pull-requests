@@ -375,6 +375,13 @@ export default class PullRequests extends View {
     return this.pill(color).id(`review-${pr.id}`).w(30).justify_center().tooltip(tip).child(icon(name).size(14));
   }
 
+  diffStat(pr, t, c) {
+    return h_flex().flex_none().font_family(settings().font_family ?? "JetBrains Mono")
+      .child(div().text_color(c.ok).child(`+${pr.additions}`))
+      .child(div().text_color(t.dim).child("/"))
+      .child(div().text_color(c.bad).child(`-${pr.deletions}`));
+  }
+
   checksPill(pr, t, c, bar) {
     const checks = pr.checks;
     const queued = QUEUE_LABELS[pr.queue];
@@ -468,7 +475,8 @@ export default class PullRequests extends View {
                 }))
               .child(icon("layers").size(11)).child(`STACK OF ${stack}`)))
           .when(pr.draft, (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).font_semibold().child("DRAFT")))
-          .child(div().min_w(0).truncate().child(`${pr.repo}#${pr.number} · @${pr.author} · opened ${ago(pr.created)}`))))
+          .child(div().min_w(0).truncate().child(`${pr.repo}#${pr.number} · @${pr.author} · opened ${ago(pr.created)}`))
+          .child(this.diffStat(pr, t, c))))
       .child(h_flex().w(cols.status).flex_none().gap(6).items_center()
         .child(this.reviewBadge(pr, t, c))
         .child(this.checksPill(pr, t, c, cols.bar))

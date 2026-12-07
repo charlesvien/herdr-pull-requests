@@ -2,7 +2,7 @@ import { exec } from "herdr";
 
 const SEARCH = "is:pr is:open author:@me archived:false";
 
-const FIELDS = `id number title url isDraft isCrossRepository createdAt updatedAt baseRefName headRefName
+const FIELDS = `id number title url isDraft isCrossRepository createdAt updatedAt baseRefName headRefName additions deletions
 repository { nameWithOwner } author { login } reviewDecision
 reviewThreads(first: 50) { nodes { isResolved } }
 commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts {
@@ -122,6 +122,8 @@ function toPr(node, conflicts, queue) {
     updated: Date.parse(node.updatedAt),
     base: node.baseRefName,
     head: node.headRefName,
+    additions: node.additions,
+    deletions: node.deletions,
     review: REVIEWS[node.reviewDecision] ?? "none",
     threads: (node.reviewThreads?.nodes ?? []).filter((thread) => !thread.isResolved).length,
     sha: commit?.oid,

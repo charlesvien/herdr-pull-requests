@@ -28,7 +28,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 **A row, left to right.**
 
 - A 16px checkbox, only for PRs in the bot's org (see How it behaves).
-- The title in 13.5px medium. Under it, in 12px `muted`: `owner/repo#number · @author · opened 4h ago`.
+- The title in 13.5px medium. Under it, in 12px `muted`: `owner/repo#number · @author · opened 4h ago`. Then the size of the diff in the code font, like `+136/-50`: additions in `ansi2`, the slash in `dim`, deletions in `ansi1`. It stays whole when the text before it is cut short.
 - The first PR of a stack has a "STACK OF n" badge: 18px tall, 10.5px semibold, `ansi5` text on `ansi5` at 22% alpha. Each PR built on another sits 22px further right.
 - Drafts carry a "DRAFT" badge on the `raised` color.
 - A 30 by 24px review pill: green check for approved, red alert for changes requested, amber eye for waiting, `dim` eye when no review is required.
@@ -135,7 +135,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 
 **Programs run.**
 
-- `gh api graphql` with the search `is:pr is:open author:@me archived:false`, 60 results. One query reads title, branches, draft, fork, review decision, up to 50 review threads and the check rollup counts by state. A second reads only `mergeable`.
+- `gh api graphql` with the search `is:pr is:open author:@me archived:false`, 60 results. One query reads title, branches, draft, fork, additions, deletions, review decision, up to 50 review threads and the check rollup counts by state. A second reads only `mergeable`.
 - Two more `gh api graphql` calls for the merge queue. The first lists who wrote each PR's first 100 comments. The second reads the body of the one comment per PR written by `trunk-io`.
 - `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue posts its comment the same way.
 - `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f labels[]=<label>` for Security review, three at a time.
