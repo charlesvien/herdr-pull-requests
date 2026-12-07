@@ -24,6 +24,7 @@
 - **Stacks as trees.** PRs that build on each other nest under a "STACK OF n" badge.
 - **Status at a glance.** Review state, CI progress, merge queue, conflicts, unresolved threads and lines added and removed on every row.
 - **Three filters.** Needs attention, Needs review and Ready to merge, each with a live count.
+- **Merged.** A tab with your 25 most recently merged PRs.
 - **Fix.** Starts an agent on the PR's branch to get it mergeable. It reuses the worktree for that branch or makes one.
 - **Queue.** Submits a PR to the merge queue from its row after a confirm click. The row then says where it is in the queue.
 - **Jump to the branch.** The terminal button opens the space on that branch and shows when an agent is working there.

@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { spaces, panes, theme, settings, run, props, shared, setShared, notify, knownAgents, checking, nextCommand } from "herdr";
-import { fetchPrs, postComment, addLabel, markReady, onEach, arrange, attention, needsReview, ready, fixable } from "./github.js";
+import { fetchPrs, fetchMerged, postComment, addLabel, markReady, onEach, arrange, attention, needsReview, ready, fixable } from "./github.js";
 import { Checkouts, spaceFolder } from "./checkout.js";
 
 const FILTERS = [
@@ -9,6 +9,7 @@ const FILTERS = [
   { id: "attention", label: "Needs attention", icon: "circle-alert", tone: "bad", test: attention, empty: "Nothing needs attention" },
   { id: "review", label: "Needs review", icon: "eye", tone: "warn", test: needsReview, empty: "Nothing is waiting for review" },
   { id: "ready", label: "Ready to merge", icon: "circle-check", tone: "ok", test: ready, empty: "Nothing is ready to merge yet" },
+  { id: "merged", label: "Merged", icon: "git-merge", tone: "merged", empty: "No merged pull requests" },
 ];
 const SORTS = { newest: "Newest", oldest: "Oldest", updated: "Updated" };
 const FIX_TASK = (url) => `Get this pull request mergeable: ${url} Its branch is checked out here. Read the unresolved review threads, the failing CI checks and any conflicts with the base branch, then fix them. Stop before committing or pushing and tell me what you changed. Don't post anything on GitHub.`;
@@ -34,6 +35,7 @@ const OPEN_KEY = "apps.open";
 const COPIED_LIST = "selection";
 const BAR = 56;
 const ACTIONS = 270;
+const LINKS = 64;
 const QUEUE = 86;
 
 const icon = (name) => svg(`mods/pull-requests/${name}.svg`).flex_none();
@@ -41,8 +43,8 @@ const alpha = (color, hex) => (color?.length === 7 ? color + hex : color);
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const after = (list, current) => list[(list.indexOf(current) + 1) % list.length];
 const isStale = (pr) => Date.now() - pr.updated > STALE_DAYS * 86400000;
-const hasBot = (pr) => pr.repo.startsWith(`${BOT_OWNER}/`);
-const selectableIds = (rows) => rows.filter((row) => hasBot(row.pr)).map((row) => row.pr.id);
+const selectable = (pr) => !pr.merged && pr.repo.startsWith(`${BOT_OWNER}/`);
+const selectableIds = (rows) => rows.filter((row) => selectable(row.pr)).map((row) => row.pr.id);
 
 function bulkKind(action) {
   if (action.comment) {
@@ -115,6 +117,7 @@ export default class PullRequests extends View {
     this.showStale = stored("stale", "hide", ["hide", "show"]) === "show";
     this.query = "";
     this.prs = null;
+    this.merged = null;
     this.error = null;
     this.loading = false;
     this.tried = 0;
@@ -173,7 +176,9 @@ export default class PullRequests extends View {
     this.tried = Date.now();
     cx.spawn(async (cx) => {
       try {
-        this.prs = await fetchPrs();
+        const [prs, merged] = await Promise.all([fetchPrs(), fetchMerged().catch(() => null)]);
+        this.prs = prs;
+        this.merged = merged ?? this.merged;
         this.keepQueued();
         this.error = null;
         const open = new Set(this.prs.map((pr) => pr.id));
@@ -407,10 +412,7 @@ export default class PullRequests extends View {
           .child(div().h_full().w(share(checks.failed)).bg(c.bad))));
   }
 
-  actions(pr, t, live) {
-    const enabled = fixable(pr);
-    const busy = this.busy[pr.id];
-    const spinner = () => icon("spinner").size(14).spin(900);
+  actions(pr, t, paneList, width) {
     const button = (id, glyph, tip, color, action) =>
       div().id(`${id}-${pr.id}`).size(28).flex().flex_none().items_center().justify_center().rounded(6).cursor_pointer()
         .text_color(color).hover((s) => s.bg(t.selected).text_color(t.foreground)).tooltip(tip)
@@ -419,6 +421,18 @@ export default class PullRequests extends View {
           action(cx);
         })
         .child(glyph);
+    const bar = h_flex().id(`actions-${pr.id}`).flex_none().w(width).justify_end().gap(2).items_center().cursor_default()
+      .on_click((_e, cx) => cx.stop_propagation());
+    const links = [
+      button("copy", icon(this.copied === pr.id ? "check" : "copy").size(15), "Copy link", this.copied === pr.id ? t.accent : t.muted, (cx) => this.copy(pr.id, pr.url, cx)),
+      button("github", icon("external").size(15), "Open on GitHub", t.muted, (cx) => cx.open_url(pr.url)),
+    ];
+    if (pr.merged) return bar.children(links);
+
+    const live = this.liveSpace(pr, paneList);
+    const enabled = fixable(pr);
+    const busy = this.busy[pr.id];
+    const spinner = () => icon("spinner").size(14).spin(900);
     const liveColor = live ? ({ working: t.working, blocked: t.blocked, done: t.done }[live.status] ?? t.accent) : t.muted;
     const terminalGlyph = busy === "space" || live?.status === "working" ? spinner() : icon("terminal").size(15);
     const queueComment = QUEUE_COMMENTS[pr.repo];
@@ -426,8 +440,7 @@ export default class PullRequests extends View {
     const asking = this.armed?.id === `queue-${pr.id}`;
     const canQueue = Boolean(queueComment) && !queued && !pr.draft;
     const queueTip = queued ? "Already submitted to the merge queue" : !queueComment ? "This repo has no merge queue" : pr.draft ? "Drafts can't be queued" : `Comments "${queueComment}" to submit this PR to the merge queue`;
-    return h_flex().id(`actions-${pr.id}`).flex_none().w(ACTIONS).justify_end().gap(2).items_center().cursor_default()
-      .on_click((_e, cx) => cx.stop_propagation())
+    return bar
       .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
         .text_color(enabled ? t.foreground : t.dim)
         .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)))
@@ -451,24 +464,23 @@ export default class PullRequests extends View {
         .child(busy === "queue" ? spinner() : icon(queued ? "check" : "git-merge").size(15))
         .child(asking ? "Queue?" : queued ? "Queued" : "Queue"))
       .child(button("space", terminalGlyph, live ? `Go to ${live.name}` : "Open this branch in a space", liveColor, (cx) => this.open(pr, cx, false)))
-      .child(button("copy", icon(this.copied === pr.id ? "check" : "copy").size(15), "Copy link", this.copied === pr.id ? t.accent : t.muted, (cx) => this.copy(pr.id, pr.url, cx)))
-      .child(button("github", icon("external").size(15), "Open on GitHub", t.muted, (cx) => cx.open_url(pr.url)));
+      .children(links);
   }
 
   row({ pr, depth, stack }, index, rows, t, c, cols, paneList) {
-    const selectable = hasBot(pr);
-    const on = selectable && this.selected.has(pr.id);
+    const canSelect = selectable(pr);
+    const on = canSelect && this.selected.has(pr.id);
     return h_flex().id(`pr-${pr.id}`).h(60).flex_none().px(16).items_center().border_b(1).border_color(t.border)
       .when(on, (el) => el.bg(alpha(t.accent, "14")))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-      .when(selectable, (el) => el.cursor_pointer().on_click((e, cx) => this.toggle(pr, rows, e.modifiers.shift, cx)))
-      .when(cols.select, (el) => el.child(selectable ? this.checkbox(`select-${pr.id}`, on ? "on" : "off", t) : div().w(30).flex_none()))
+      .when(canSelect, (el) => el.cursor_pointer().on_click((e, cx) => this.toggle(pr, rows, e.modifiers.shift, cx)))
+      .when(cols.select, (el) => el.child(canSelect ? this.checkbox(`select-${pr.id}`, on ? "on" : "off", t) : div().w(30).flex_none()))
       .child(v_flex().flex_1().min_w(0).pl(depth * 22).pr(16).gap(4)
         .child(div().truncate().text_size(13.5).font_medium().child(pr.title))
         .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
           .when(stack > 0, (el) =>
             el.child(h_flex().id(`stack-${pr.id}`).h(18).flex_none().px(6).gap(5).items_center().rounded(4).bg(alpha(c.stack, "38")).text_color(c.stack).text_size(10.5).font_semibold()
-              .when(selectable, (badge) => badge.cursor_pointer().hover((s) => s.bg(alpha(c.stack, "59"))).tooltip("Select the whole stack")
+              .when(canSelect, (badge) => badge.cursor_pointer().hover((s) => s.bg(alpha(c.stack, "59"))).tooltip("Select the whole stack")
                 .on_click((_e, cx) => {
                   cx.stop_propagation();
                   this.toggleStack(rows, index, cx);
@@ -477,14 +489,15 @@ export default class PullRequests extends View {
           .when(pr.draft, (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(4).bg(t.raised).text_size(10.5).font_semibold().child("DRAFT")))
           .child(div().min_w(0).truncate().child(`${pr.repo}#${pr.number} · @${pr.author} · opened ${ago(pr.created)}`))
           .child(this.diffStat(pr, t, c))))
-      .child(h_flex().w(cols.status).flex_none().gap(6).items_center()
-        .child(this.reviewBadge(pr, t, c))
-        .child(this.checksPill(pr, t, c, cols.bar))
-        .when(pr.threads > 0, (el) =>
-          el.child(this.pill(c.warn).id(`threads-${pr.id}`).px(7).gap(5).tooltip(plural(pr.threads, "unresolved review thread"))
-            .child(icon("message").size(13)).child(String(pr.threads)))))
-      .when(cols.updated > 0, (el) => el.child(div().w(cols.updated).flex_none().text_color(t.muted).child(ago(pr.updated))))
-      .child(this.actions(pr, t, this.liveSpace(pr, paneList)));
+      .when(cols.status > 0, (row) =>
+        row.child(h_flex().w(cols.status).flex_none().gap(6).items_center()
+          .child(this.reviewBadge(pr, t, c))
+          .child(this.checksPill(pr, t, c, cols.bar))
+          .when(pr.threads > 0, (el) =>
+            el.child(this.pill(c.warn).id(`threads-${pr.id}`).px(7).gap(5).tooltip(plural(pr.threads, "unresolved review thread"))
+              .child(icon("message").size(13)).child(String(pr.threads))))))
+      .when(cols.updated > 0, (el) => el.child(div().w(cols.updated).flex_none().text_color(t.muted).child(ago(pr.merged ?? pr.updated))))
+      .child(this.actions(pr, t, paneList, cols.actions));
   }
 
   render(cx) {
@@ -496,25 +509,32 @@ export default class PullRequests extends View {
       if (opened) cx.timer.after(0, () => this.handle.focus());
     }
 
-    const c = { ok: t.ansi2, run: t.ansi4, warn: t.ansi3, bad: t.ansi1, stack: t.ansi5, queue: t.ansi6 };
+    const c = { ok: t.ansi2, run: t.ansi4, warn: t.ansi3, bad: t.ansi1, stack: t.ansi5, merged: t.ansi5, queue: t.ansi6 };
     const all = this.prs ?? [];
     const stale = all.filter(isStale).length;
     const scoped = this.showStale ? all : all.filter((pr) => !isStale(pr));
     const needle = this.query.trim().toLowerCase();
     const filter = FILTERS.find((candidate) => candidate.id === this.filter) ?? FILTERS[0];
-    const rows = arrange(needle ? all : scoped, this.sort, (pr) => filter.test(pr) && (!needle || `${pr.title} ${pr.repo}#${pr.number} @${pr.author} ${pr.head}`.toLowerCase().includes(needle)));
+    const merged = filter.id === "merged";
+    const matches = (pr) => !needle || `${pr.title} ${pr.repo}#${pr.number} @${pr.author} ${pr.head}`.toLowerCase().includes(needle);
+    const rows = merged
+      ? (this.merged ?? []).filter(matches).map((pr) => ({ pr, depth: 0, stack: 0 }))
+      : arrange(needle ? all : scoped, this.sort, (pr) => filter.test(pr) && matches(pr));
     this.rows = rows;
-    const selectable = selectableIds(rows);
-    const chosen = rows.filter((row) => hasBot(row.pr) && this.selected.has(row.pr.id)).map((row) => row.pr);
+    const ids = selectableIds(rows);
+    const chosen = rows.filter((row) => selectable(row.pr) && this.selected.has(row.pr.id)).map((row) => row.pr);
     const compact = this.width < 940;
-    const cols = { select: selectable.length > 0, bar: this.width >= 1130, status: this.width >= 1130 ? 310 : 246, updated: this.width >= 910 ? 84 : 0 };
+    const wide = this.width >= 1130;
+    const cols = merged
+      ? { select: false, bar: false, status: 0, updated: 84, actions: LINKS }
+      : { select: ids.length > 0, bar: wide, status: wide ? 310 : 246, updated: this.width >= 910 ? 84 : 0, actions: ACTIONS };
     const paneList = panes();
-    const empty = needle ? `Nothing matches "${this.query.trim()}"` : this.prs ? filter.empty : this.loading ? "Loading pull requests…" : "";
+    const empty = needle ? `Nothing matches "${this.query.trim()}"` : (merged ? this.merged : this.prs) ? filter.empty : this.loading ? "Loading pull requests…" : "";
 
     const toolbar = h_flex().h(52).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
       .child(h_flex().flex_none().p(3).gap(2).rounded(9).bg(t.raised).children(FILTERS.map((option) => {
         const on = option.id === filter.id;
-        const count = scoped.filter(option.test).length;
+        const count = option.test ? scoped.filter(option.test).length : (this.merged?.length ?? 0);
         const labelled = !compact || !option.icon;
         return h_flex().id(`filter-${option.id}`).h(26).px(10).gap(7).items_center().rounded(6).cursor_pointer().font_medium()
           .text_color(on ? t.foreground : t.muted)
@@ -524,7 +544,7 @@ export default class PullRequests extends View {
           .on_click((_e, cx) => this.setFilter(option.id, cx))
           .when(Boolean(option.icon), (el) => el.child(icon(option.icon).size(14).text_color(count > 0 ? c[option.tone] : t.dim)))
           .when(labelled, (el) => el.child(option.label))
-          .child(div().text_color(t.dim).child(String(count)));
+          .when(Boolean(option.test), (el) => el.child(div().text_color(t.dim).child(String(count))));
       })))
       .child(div().flex_1())
       .child(h_flex().id("search").h(30).w(this.width >= 1100 ? 280 : 190).flex_shrink(1).min_w(120).px(9).gap(7).items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
@@ -541,14 +561,15 @@ export default class PullRequests extends View {
 
     const labels = h_flex().flex_1().min_w(0).items_center().text_size(10.5).font_semibold().text_color(t.dim)
       .child(div().flex_1().child("TITLE"))
-      .child(div().w(cols.status).flex_none().child("STATUS"))
-      .when(cols.updated > 0, (el) => el.child(div().w(cols.updated).flex_none().child("UPDATED")))
-      .child(h_flex().w(ACTIONS).flex_none().justify_end()
-        .child(h_flex().id("sort").h(22).px(6).gap(5).items_center().rounded(5).cursor_pointer()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Change the order")
-          .on_click((_e, cx) => this.setSort(after(Object.keys(SORTS), this.sort), cx))
-          .child(icon("sort").size(12))
-          .child(SORTS[this.sort].toUpperCase())));
+      .when(cols.status > 0, (el) => el.child(div().w(cols.status).flex_none().child("STATUS")))
+      .when(cols.updated > 0, (el) => el.child(div().w(cols.updated).flex_none().child(merged ? "MERGED" : "UPDATED")))
+      .child(h_flex().w(cols.actions).flex_none().justify_end()
+        .when(!merged, (el) =>
+          el.child(h_flex().id("sort").h(22).px(6).gap(5).items_center().rounded(5).cursor_pointer()
+            .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Change the order")
+            .on_click((_e, cx) => this.setSort(after(Object.keys(SORTS), this.sort), cx))
+            .child(icon("sort").size(12))
+            .child(SORTS[this.sort].toUpperCase()))));
 
     const copiedList = this.copied === COPIED_LIST;
     const bulk = h_flex().flex_1().min_w(0).gap(8).items_center().text_size(12)
@@ -583,7 +604,7 @@ export default class PullRequests extends View {
         .child("Clear"));
 
     const columns = h_flex().h(36).flex_none().px(16).items_center().border_b(1).border_color(t.border)
-      .when(cols.select, (el) => el.child(this.checkbox("select-all", !chosen.length ? "off" : chosen.length === selectable.length ? "on" : "some", t, (_e, cx) => this.toggleAll(rows, cx))))
+      .when(cols.select, (el) => el.child(this.checkbox("select-all", !chosen.length ? "off" : chosen.length === ids.length ? "on" : "some", t, (_e, cx) => this.toggleAll(rows, cx))))
       .child(chosen.length ? bulk : labels);
 
     const staleNote = h_flex().h(44).flex_none().px(16).gap(10).items_center().text_size(12).text_color(t.dim)
@@ -615,7 +636,7 @@ export default class PullRequests extends View {
         .child(v_flex().id("pr-list").absolute().inset_0().overflow_y_scroll()
           .children(rows.map((row, index) => this.row(row, index, rows, t, c, cols, paneList)))
           .when(!rows.length && Boolean(empty), (el) => el.child(div().flex_none().px(16).py(18).text_color(t.dim).child(empty)))
-          .when(stale > 0 && !needle, (el) => el.child(staleNote)))
+          .when(stale > 0 && !needle && !merged, (el) => el.child(staleNote)))
         .child(Scrollbar.vertical("pr-list").absolute().inset_0()));
   }
 }

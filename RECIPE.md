@@ -21,7 +21,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 
 **Inside the card, top to bottom.**
 
-- A 52px toolbar. On the left a segmented filter on the `raised` color: All, Needs attention, Needs review, Ready to merge. Each segment is 26px tall with a count. The last three carry a 14px icon in red (`ansi1`), amber (`ansi3`) and green (`ansi2`). On the right a 280 by 30px search field and a 28px refresh button.
+- A 52px toolbar. On the left a segmented filter on the `raised` color: All, Needs attention, Needs review, Ready to merge, Merged. Each segment is 26px tall. The first four show a count. The last four carry a 14px icon in red (`ansi1`), amber (`ansi3`), green (`ansi2`) and purple (`ansi5`). On the right a 280 by 30px search field and a 28px refresh button.
 - A 36px header row: TITLE, STATUS and UPDATED in 10.5px semibold `dim`, with a sort toggle on the far right.
 - The list, one 60px row per PR.
 
@@ -74,6 +74,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 
 - The filter is exclusive and remembered. Needs attention means failing CI, changes requested or conflicts. Needs review means review is required on a PR that is not a draft. Ready to merge means approved, not a draft, no conflicts, not in the merge queue and CI passing or absent.
 - The sort toggle cycles Newest, Oldest and Updated. Stacks move as one.
+- Merged lists your 25 most recently merged PRs, newest merge first. Its rows have no checkbox, no status pills and no sort toggle. The time column is headed MERGED and says when each one merged. The only row actions are Copy and Open.
 - Search matches title, `repo#number`, `@author` and branch. It also searches the hidden old PRs.
 - Esc in the search field leaves the field first.
 
@@ -123,7 +124,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **`mods/pull-requests`.** `{ "app": true }` draws the card and takes the keyboard when opened. Without props it also works as a tab: `tab.new { mod: "pull-requests" }`.
 
 - `main.js`: the view, selection and actions
-- `github.js`: fetching, the three filter tests and the stack order
+- `github.js`: fetching open and merged PRs, the three filter tests and the stack order
 - `checkout.js`: finding the local repo, the worktree and the space for a branch
 - Commands: `pull-requests.refresh`, `.filter`, `.sort` and `.select`
 - It writes `shared("pull-requests.attention")` as `{ count, at }` after each fetch. The sidebar ignores a count older than 20 minutes.
@@ -136,6 +137,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Programs run.**
 
 - `gh api graphql` with the search `is:pr is:open author:@me archived:false`, 60 results. One query reads title, branches, draft, fork, additions, deletions, review decision, up to 50 review threads and the check rollup counts by state. A second reads only `mergeable`.
+- One `gh api graphql` call with the search `is:pr is:merged author:@me archived:false sort:updated-desc`, 50 results, for the Merged list. It runs with every refresh. If it fails the last list stays.
 - Two more `gh api graphql` calls for the merge queue. The first lists who wrote each PR's first 100 comments. The second reads the body of the one comment per PR written by `trunk-io`.
 - `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue posts its comment the same way.
 - `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f labels[]=<label>` for Security review, three at a time.
@@ -164,7 +166,9 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - `<mod>.<command>` only reaches copies on screen. With the sidebar hidden and the app closed, `apps.pull-requests` reaches nothing.
 - `flex_shrink()` needs a number.
 - Skip the fetch while `checking()` is true.
-- Limits: 60 PRs, 50 review threads and 100 comments per PR, this computer only.
+- Search can't order by merge time. Read the 50 most recently updated merged PRs, sort them by `mergedAt` and keep 25.
+- A merged PR has no checks, review or queue state. Never run the open-PR filters, Fix, Queue or the bulk actions on one.
+- Limits: 60 open PRs, 25 merged PRs, 50 review threads and 100 comments per PR, this computer only.
 
 ## Done when
 
@@ -176,4 +180,5 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
 - A PR in the merge queue names its queue state in the checks pill, reads "Queued" on its button and is not counted in Ready to merge.
+- Merged shows 25 rows, newest merge first, with no checkboxes.
 - Queue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.

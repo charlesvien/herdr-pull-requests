@@ -12,6 +12,12 @@ const LIST = `query($q: String!) { search(query: $q, type: ISSUE, first: 60) { n
 // mergeable alone takes GitHub several seconds, so it loads beside the list instead of inside it.
 const MERGEABLE = `query($q: String!) { search(query: $q, type: ISSUE, first: 60) { nodes { ... on PullRequest { id mergeable } } } }`;
 const COMMENTS = `query($q: String!) { search(query: $q, type: ISSUE, first: 60) { nodes { ... on PullRequest { id comments(first: 100) { nodes { id author { login } } } } } } }`;
+// Search can't order by merge time, so this reads more than it shows and sorts them here.
+const MERGED_SEARCH = "is:pr is:merged author:@me archived:false sort:updated-desc";
+const MERGED = `query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
+  id number title url createdAt mergedAt headRefName additions deletions repository { nameWithOwner } author { login }
+} } } }`;
+const MERGED_SHOWN = 25;
 const QUEUE_BOT = "trunk-io";
 const QUEUE_STATES = { submitted: /It will be added to the merge queue/, testing: /Running tests/, merging: /will be merged soon/ };
 
@@ -144,6 +150,26 @@ export async function fetchPrs() {
     },
   );
   return prs;
+}
+
+export async function fetchMerged() {
+  const nodes = (await gql(MERGED, MERGED_SEARCH)).search.nodes.filter((node) => node.id);
+  return nodes
+    .map((node) => ({
+      id: node.id,
+      number: node.number,
+      title: node.title,
+      url: node.url,
+      repo: node.repository.nameWithOwner,
+      author: node.author?.login ?? "ghost",
+      created: Date.parse(node.createdAt),
+      merged: Date.parse(node.mergedAt),
+      head: node.headRefName,
+      additions: node.additions,
+      deletions: node.deletions,
+    }))
+    .sort((a, b) => b.merged - a.merged)
+    .slice(0, MERGED_SHOWN);
 }
 
 export const attention = (pr) => pr.checks.state === "failing" || pr.review === "changes" || pr.conflicts;
