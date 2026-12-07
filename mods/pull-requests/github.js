@@ -68,13 +68,18 @@ function checksOf(rollup) {
 }
 
 const recounted = new Map();
+const runOf = (check) => Number(check.link?.match(/\/actions\/runs\/(\d+)/)?.[1] ?? 0);
+const workflowOf = (check) => `${check.workflow}/${check.event}`;
 
-// The rollup also counts superseded runs, so one cancelled duplicate reads as a failure. gh pr checks keeps only the latest run of each check.
+// The rollup keeps runs that a newer run of the same workflow replaced. gh pr checks drops those it can match by name and the newest-run filter drops the cancelled rest.
 async function latestChecks(pr) {
   const key = [pr.sha, pr.checks.state, pr.checks.total, pr.checks.passed, pr.checks.failed].join(":");
   const known = recounted.get(pr.id);
   if (known?.key === key) return known.checks;
-  const buckets = JSON.parse(await gh(["pr", "checks", pr.url, "--json", "bucket"])).map((check) => check.bucket);
+  const all = JSON.parse(await gh(["pr", "checks", pr.url, "--json", "bucket,workflow,event,link"]));
+  const newest = new Map();
+  for (const check of all) newest.set(workflowOf(check), Math.max(newest.get(workflowOf(check)) ?? 0, runOf(check)));
+  const buckets = all.filter((check) => check.bucket !== "cancel" || runOf(check) === newest.get(workflowOf(check))).map((check) => check.bucket);
   const passed = buckets.filter((bucket) => bucket === "pass" || bucket === "skipping").length;
   const failed = buckets.filter((bucket) => bucket === "fail" || bucket === "cancel").length;
   const checks = { state: failed ? "failing" : passed < buckets.length ? "running" : "passing", total: buckets.length, passed, failed };
