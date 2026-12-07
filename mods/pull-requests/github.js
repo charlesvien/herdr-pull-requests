@@ -5,7 +5,7 @@ const SEARCH = "is:pr is:open author:@me archived:false";
 const FIELDS = `id number title url isDraft isCrossRepository createdAt updatedAt baseRefName headRefName
 repository { nameWithOwner } author { login } reviewDecision
 reviewThreads(first: 50) { nodes { isResolved } }
-commits(last: 1) { nodes { commit { statusCheckRollup { state contexts {
+commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts {
   totalCount checkRunCountsByState { state count } statusContextCountsByState { state count }
 } } } } }`;
 const LIST = `query($q: String!) { search(query: $q, type: ISSUE, first: 60) { nodes { ... on PullRequest { ${FIELDS} } } } }`;
@@ -47,7 +47,7 @@ export async function onEach(prs, act, onProgress) {
       } catch (error) {
         failed.push({ pr, error: String(error?.message ?? error) });
       }
-      onProgress(++done);
+      onProgress?.(++done);
     }
   };
   await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
@@ -67,7 +67,23 @@ function checksOf(rollup) {
   return { state, total: contexts.totalCount ?? passed + failed, passed, failed };
 }
 
+const recounted = new Map();
+
+// The rollup also counts superseded runs, so one cancelled duplicate reads as a failure. gh pr checks keeps only the latest run of each check.
+async function latestChecks(pr) {
+  const key = [pr.sha, pr.checks.state, pr.checks.total, pr.checks.passed, pr.checks.failed].join(":");
+  const known = recounted.get(pr.id);
+  if (known?.key === key) return known.checks;
+  const buckets = JSON.parse(await gh(["pr", "checks", pr.url, "--json", "bucket"])).map((check) => check.bucket);
+  const passed = buckets.filter((bucket) => bucket === "pass" || bucket === "skipping").length;
+  const failed = buckets.filter((bucket) => bucket === "fail" || bucket === "cancel").length;
+  const checks = { state: failed ? "failing" : passed < buckets.length ? "running" : "passing", total: buckets.length, passed, failed };
+  recounted.set(pr.id, { key, checks });
+  return checks;
+}
+
 function toPr(node, conflicts) {
+  const commit = node.commits?.nodes?.[0]?.commit;
   return {
     id: node.id,
     number: node.number,
@@ -83,7 +99,8 @@ function toPr(node, conflicts) {
     head: node.headRefName,
     review: REVIEWS[node.reviewDecision] ?? "none",
     threads: (node.reviewThreads?.nodes ?? []).filter((thread) => !thread.isResolved).length,
-    checks: checksOf(node.commits?.nodes?.[0]?.commit?.statusCheckRollup),
+    sha: commit?.oid,
+    checks: checksOf(commit?.statusCheckRollup),
     conflicts,
   };
 }
@@ -91,7 +108,14 @@ function toPr(node, conflicts) {
 export async function fetchPrs() {
   const [list, merge] = await Promise.all([gql(LIST, SEARCH), gql(MERGEABLE, SEARCH).catch(() => null)]);
   const conflicting = new Set((merge?.search.nodes ?? []).filter((node) => node.mergeable === "CONFLICTING").map((node) => node.id));
-  return list.search.nodes.filter((node) => node.id).map((node) => toPr(node, conflicting.has(node.id)));
+  const prs = list.search.nodes.filter((node) => node.id).map((node) => toPr(node, conflicting.has(node.id)));
+  await onEach(
+    prs.filter((pr) => pr.checks.failed > 0),
+    async (pr) => {
+      pr.checks = await latestChecks(pr);
+    },
+  );
+  return prs;
 }
 
 export const attention = (pr) => pr.checks.state === "failing" || pr.review === "changes" || pr.conflicts;

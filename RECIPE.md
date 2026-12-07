@@ -138,6 +138,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue posts its comment the same way.
 - `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f labels[]=<label>` for Security review, three at a time.
 - `gh pr ready <url>` for Ready for review, three at a time.
+- `gh pr checks <url> --json bucket` for each PR whose rollup holds a failed or cancelled check, three at a time. The answer is reused until that PR's commit or counts change.
 - `git rev-parse`, `git remote get-url origin`, `git worktree list --porcelain`, `git show-ref`, `git fetch origin` and `git worktree add`.
 
 **Finding a checkout.** The repo is matched by its `origin` URL among the folders of open spaces and their sibling folders. New worktrees go to `<worktrees.directory>/<repo>/<branch>` from `settings.json`, by default `~/.herdr/worktrees`.
@@ -149,6 +150,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 ## Watch out
 
 - Keep `mergeable` out of the main query. Together with the check rollups GitHub answers 502. Fetch it beside the list and carry on without it if it fails.
+- The check rollup counts superseded runs too. One cancelled duplicate makes a green PR read as failing. Recount those PRs with `gh pr checks`, which keeps only the latest run of each check.
 - `window_drag` belongs on the title bar block only. On the body, a double click on a row maximizes the window.
 - Every control inside a row must call `cx.stop_propagation()` in its click. Without it the click also toggles the row.
 - A PR from a fork is never a parent. Fork branches are often called `main` and would adopt every PR based on `main`.
