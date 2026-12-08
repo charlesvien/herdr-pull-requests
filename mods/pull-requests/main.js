@@ -12,6 +12,8 @@ const FILTERS = [
   { id: "merged", label: "Merged", icon: "git-merge", tone: "merged", empty: "No merged pull requests" },
 ];
 const SORTS = { newest: "Newest", oldest: "Oldest", updated: "Updated" };
+const KEY_CONTEXT = "PullRequests";
+const showAction = (filter) => `pull_requests_show_${filter.id}`;
 const FIX_TASK = (url) => `Get this pull request mergeable: ${url} Its branch is checked out here. Read the unresolved review threads, the failing CI checks and any conflicts with the base branch, then fix them. Stop before committing or pushing and tell me what you changed. Don't post anything on GitHub.`;
 const BOT_OWNER = "PostHog";
 const BULK_ACTIONS = [
@@ -153,6 +155,8 @@ export default class PullRequests extends View {
         cx.notify();
       }
     });
+    // Herdr runs its own cmd-1 to cmd-9 before on_key_down sees them. A binding in this view's context comes first.
+    cx.bind_keys(FILTERS.map((filter, index) => ({ keystroke: `cmd-${index + 1}`, action: showAction(filter), context: KEY_CONTEXT })));
     if (!checking()) this.refresh(cx);
   }
 
@@ -614,7 +618,8 @@ export default class PullRequests extends View {
         .on_click((_e, cx) => this.setStale(!this.showStale, cx))
         .child(this.showStale ? "Hide" : "Show"));
 
-    return v_flex().id("pull-requests").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    const page = v_flex().id("pull-requests").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle).key_context(KEY_CONTEXT);
+    return FILTERS.reduce((el, filter) => el.on_action(showAction(filter), (_e, cx) => this.setFilter(filter.id, cx)), page)
       .when(this.app, (el) => el.rounded(10).overflow_hidden().border_1().border_color(t.border))
       .on_size_change((size, cx) => {
         const width = size.width / (settings().zoom ?? 1);

@@ -73,6 +73,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Finding things.**
 
 - The filter is exclusive and remembered. Needs attention means failing CI, changes requested or conflicts. Needs review means review is required on a PR that is not a draft. Ready to merge means approved, not a draft, no conflicts, not in the merge queue and CI passing or absent.
+- Cmd+1 to Cmd+5 pick the filter in toolbar order while the page has the keyboard, also while typing in search.
 - The sort toggle cycles Newest, Oldest and Updated. Stacks move as one.
 - Merged lists your 25 most recently merged PRs, newest merge first. Its rows have no checkbox, no status pills and no sort toggle. The time column is headed MERGED and says when each one merged. The only row actions are Copy and Open.
 - Search matches title, `repo#number`, `@author` and branch. It also searches the hidden old PRs.
@@ -165,6 +166,7 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - Take the keyboard when the app opens. Otherwise typing still reaches the terminal hidden behind it.
 - `<mod>.<command>` only reaches copies on screen. With the sidebar hidden and the app closed, `apps.pull-requests` reaches nothing.
 - `flex_shrink()` needs a number.
+- Herdr runs the keys in `keys.json` before `on_key_down` hears them, and Cmd+1 to Cmd+9 select terminal tabs there. Bind the filter keys with `cx.bind_keys` under a `key_context` set on the page and handle them with `on_action`.
 - Skip the fetch while `checking()` is true.
 - Search can't order by merge time. Read the 50 most recently updated merged PRs, sort them by `mergedAt` and keep 25.
 - A merged PR has no checks, review or queue state. Never run the open-PR filters, Fix, Queue or the bulk actions on one.

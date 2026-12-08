@@ -108,7 +108,7 @@ if (shared("apps.open")) setShared("apps.open", null);
 
 ## Shortcuts
 
-Nothing is bound by default. These commands work in `keys.json`:
+Cmd+1 to Cmd+5 pick a tab while the app has the keyboard. Nothing else is bound by default. These commands work in `keys.json`:
 
 | Command | What it does |
 | --- | --- |
