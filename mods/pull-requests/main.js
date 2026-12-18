@@ -23,7 +23,7 @@ const BULK_ACTIONS = [
   { id: "security", label: "Security review", icon: "shield", addLabel: "security-review" },
   { id: "ready", label: "Ready for review", icon: "pull-request", ready: true },
 ];
-const QUEUE_COMMENTS = { "PostHog/posthog": "/trunk merge" };
+const QUEUE_COMMENTS = { "PostHog/posthog": { add: "/trunk merge", remove: "/trunk cancel" } };
 const QUEUE_LABELS = {
   submitted: ["Submitted to queue", "Joins the merge queue once its required checks and approvals pass"],
   waiting: ["In merge queue", "Waiting for its turn to be tested"],
@@ -38,7 +38,7 @@ const COPIED_LIST = "selection";
 const BAR = 56;
 const ACTIONS = 300;
 const LINKS = 64;
-const QUEUE = 86;
+const QUEUE = 96;
 
 const icon = (name) => svg(`mods/pull-requests/${name}.svg`).flex_none();
 const alpha = (color, hex) => (color?.length === 7 ? color + hex : color);
@@ -133,7 +133,7 @@ export default class PullRequests extends View {
     this.tried = 0;
     this.busy = {};
     this.copied = null;
-    this.queued = new Map();
+    this.queueClicks = new Map();
     this.selected = new Set();
     this.hidden = storedIds("hidden");
     this.anchor = null;
@@ -311,21 +311,26 @@ export default class PullRequests extends View {
 
   // A fetch that began before the queue bot answered would undo the click.
   keepQueued() {
-    for (const pr of this.prs ?? []) if (!pr.queue && Date.now() - (this.queued.get(pr.id) ?? 0) < QUEUE_GRACE) pr.queue = "submitted";
+    for (const pr of this.prs ?? []) {
+      const click = this.queueClicks.get(pr.id);
+      if (!click || Date.now() - click.at >= QUEUE_GRACE) continue;
+      if (!click.on) pr.queue = null;
+      else if (!pr.queue) pr.queue = "submitted";
+    }
   }
 
-  queue(pr, cx) {
-    if (this.busy[pr.id] || !this.confirmed(`queue-${pr.id}`, cx)) return;
+  queue(pr, on, cx) {
+    if (this.busy[pr.id] || !this.confirmed(`${on ? "queue" : "unqueue"}-${pr.id}`, cx)) return;
     this.busy[pr.id] = "queue";
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await postComment(pr, QUEUE_COMMENTS[pr.repo]);
-        this.queued.set(pr.id, Date.now());
+        await postComment(pr, QUEUE_COMMENTS[pr.repo][on ? "add" : "remove"]);
+        this.queueClicks.set(pr.id, { at: Date.now(), on });
         this.keepQueued();
-        notify({ title: `Queued ${pr.repo}#${pr.number}`, level: "success" });
+        notify({ title: `${on ? "Queued" : "Unqueued"} ${pr.repo}#${pr.number}`, level: "success" });
       } catch (error) {
-        notify({ title: `Couldn't queue ${pr.repo}#${pr.number}`, body: String(error?.message ?? error), level: "error" });
+        notify({ title: `Couldn't ${on ? "queue" : "unqueue"} ${pr.repo}#${pr.number}`, body: String(error?.message ?? error), level: "error" });
       } finally {
         delete this.busy[pr.id];
         cx.notify();
@@ -460,11 +465,16 @@ export default class PullRequests extends View {
     const spinner = () => icon("spinner").size(14).spin(900);
     const liveColor = live ? ({ working: t.working, blocked: t.blocked, done: t.done }[live.status] ?? t.accent) : t.muted;
     const terminalGlyph = busy === "space" || live?.status === "working" ? spinner() : icon("terminal").size(15);
-    const queueComment = QUEUE_COMMENTS[pr.repo];
+    const comments = QUEUE_COMMENTS[pr.repo];
     const queued = Boolean(pr.queue);
-    const asking = this.armed?.id === `queue-${pr.id}`;
-    const canQueue = Boolean(queueComment) && !queued && !pr.draft;
-    const queueTip = queued ? "Already submitted to the merge queue" : !queueComment ? "This repo has no merge queue" : pr.draft ? "Drafts can't be queued" : `Comments "${queueComment}" to submit this PR to the merge queue`;
+    const asking = this.armed?.id === `${queued ? "unqueue" : "queue"}-${pr.id}`;
+    const canQueue = Boolean(comments) && (queued || !pr.draft);
+    const [queueGlyph, queueLabel] = !queued ? ["git-merge", "Queue"] : comments ? ["x", "Unqueue"] : ["check", "Queued"];
+    const queueTip = !comments
+      ? queued ? "In the merge queue" : "This repo has no merge queue"
+      : queued
+        ? `Comments "${comments.remove}" to take this PR out of the merge queue`
+        : pr.draft ? "Drafts can't be queued" : `Comments "${comments.add}" to submit this PR to the merge queue`;
     return bar
       .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
         .text_color(enabled ? t.foreground : t.dim)
@@ -477,17 +487,17 @@ export default class PullRequests extends View {
         .child(busy === "agent" ? spinner() : icon("bot").size(15))
         .child("Fix"))
       .child(h_flex().id(`queue-${pr.id}`).h(28).w(QUEUE).mr(4).gap(6).flex_none().items_center().justify_center().rounded(6).font_medium()
-        .text_color(asking ? t.solid_foreground : queued ? t.accent : canQueue ? t.foreground : t.dim)
+        .text_color(asking ? t.solid_foreground : canQueue ? t.foreground : queued ? t.accent : t.dim)
         .when(asking, (el) => el.bg(t.solid))
         .when(canQueue, (el) => el.cursor_pointer())
         .when(canQueue && !asking, (el) => el.hover((s) => s.bg(t.selected)))
         .tooltip(queueTip)
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          if (canQueue) this.queue(pr, cx);
+          if (canQueue) this.queue(pr, !queued, cx);
         })
-        .child(busy === "queue" ? spinner() : icon(queued ? "check" : "git-merge").size(15))
-        .child(asking ? "Queue?" : queued ? "Queued" : "Queue"))
+        .child(busy === "queue" ? spinner() : icon(queueGlyph).size(15))
+        .child(asking ? `${queueLabel}?` : queueLabel))
       .child(button("hide", icon(hidden ? "eye" : "eye-off").size(15), hidden ? "Unhide" : "Hide this pull request", hidden ? t.accent : t.muted, (cx) => this.setHidden(pr, !hidden, cx)))
       .child(button("space", terminalGlyph, live ? `Go to ${live.name}` : "Open this branch in a space", liveColor, (cx) => this.open(pr, cx, false)))
       .children(links);

@@ -64,7 +64,8 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 
 - Fix is lit when CI fails, changes were requested, the PR conflicts or threads are unresolved. It starts the first installed agent on the PR's branch and sends it `/cgreen <PR url>`. The agent always gets a new space with one tab named "Fix #number", also when a space is already open on that branch. That is a Claude Code skill that fixes failing checks, bot review threads and conflicts, pushes and repeats until CI is green. It never replies and never merges. The agent commits and pushes without asking, so the tooltip says so.
 - Queue submits the PR to the merge queue by commenting on it: `/trunk merge` on `PostHog/posthog` as shipped. It is dim on drafts and on repos with no queue comment set.
-- Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts. It reads "Queued" for as long as the PR is in the queue.
+- Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts.
+- While the PR is in the queue the button reads "Unqueue" with an x. It asks the same way ("Unqueue?") and then comments `/trunk cancel`, which takes the PR out of the queue. On a repo with no queue comments set it reads "Queued" and does nothing.
 - The terminal icon goes to the space on that branch or opens one.
 - Fix and the terminal icon reuse the worktree that has the branch checked out. If there is none they create one and say so in a toast.
 - Copy puts the PR link on the clipboard and shows a check for 1.4 seconds.
@@ -141,7 +142,7 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 - `gh api graphql` with the search `is:pr is:open author:@me archived:false`, 60 results. One query reads title, branches, draft, fork, additions, deletions, review decision, up to 50 review threads and the check rollup counts by state. A second reads only `mergeable`.
 - One `gh api graphql` call with the search `is:pr is:merged author:@me archived:false sort:updated-desc`, 50 results, for the Merged list. It runs with every refresh. If it fails the last list stays.
 - Two more `gh api graphql` calls for the merge queue. The first lists who wrote each PR's first 100 comments. The second reads the body of the one comment per PR written by `trunk-io`.
-- `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue posts its comment the same way.
+- `gh pr comment <url> --body <text>` for bulk comments, three at a time. As shipped the texts are `@PostHog stamp`, `@PostHog review` and `@PostHog review --deep`. Queue and Unqueue post their comments the same way.
 - `gh api --method POST repos/<owner>/<repo>/issues/<number>/labels -f labels[]=<label>` for Security review, three at a time.
 - `gh pr ready <url>` for Ready for review, three at a time.
 - `gh pr checks <url> --json bucket,workflow,event,link` for each PR whose rollup holds a failed or cancelled check, three at a time. The answer is reused until that PR's commit or counts change.
@@ -158,7 +159,8 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 - Keep `mergeable` out of the main query. Together with the check rollups GitHub answers 502. Fetch it beside the list and carry on without it if it fails.
 - The check rollup counts superseded runs too. One cancelled duplicate makes a green PR read as failing. Recount those PRs with `gh pr checks`, which keeps only the latest run of each check. Then drop a cancelled check when its workflow has a newer run on the same commit: a cancelled matrix job keeps its template name, so no newer check matches it. The run id is in the check's link.
 - Trunk reports the merge queue only by rewriting its one comment on the PR. That comment can sit anywhere in the thread, so find it by author. It carries its submit checkbox ("PR Submit Checkbox") whenever the PR is out of the queue. Test for the checkbox, not the status sentence: Trunk has more than twenty of those.
-- Trunk takes a few seconds to answer a Queue click. Show the PR as submitted for 30 seconds even when a fetch says otherwise.
+- Trunk takes a few seconds to answer a Queue or Unqueue click. Show the PR as submitted, or as out of the queue, for 30 seconds even when a fetch says otherwise.
+- Arm Queue and Unqueue under different ids. A PR that enters the queue while "Queue?" is showing must not turn the second click into a cancel.
 - `window_drag` belongs on the title bar block only. On the body, a double click on a row maximizes the window.
 - Every control inside a row must call `cx.stop_propagation()` in its click. Without it the click also toggles the row.
 - A PR from a fork is never a parent. Fork branches are often called `main` and would adopt every PR based on `main`.
@@ -184,7 +186,7 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 - A PR whose base is another open PR's branch sits 22px to the right of it, under a badge with the right count.
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
-- A PR in the merge queue names its queue state in the checks pill and reads "Queued" on its button.
+- A PR in the merge queue names its queue state in the checks pill and reads "Unqueue" on its button.
 - Hiding a PR moves it to Hidden and lowers the counts. It is still hidden after Herdr restarts. The eye button on Hidden puts it back.
 - Merged shows 25 rows, newest merge first, with no checkboxes.
-- Queue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.
+- Queue, Unqueue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.

@@ -27,7 +27,7 @@
 - **Hide.** Hide a PR from its row for good. The Hidden tab lists them so you can bring one back.
 - **Merged.** A tab with your 25 most recently merged PRs.
 - **Fix.** Starts an agent in a new space on the PR's branch that runs the `cgreen` skill: it pushes fixes until CI is green. It reuses the worktree for that branch or makes one.
-- **Queue.** Submits a PR to the merge queue from its row after a confirm click. The row then says where it is in the queue.
+- **Queue.** Submits a PR to the merge queue from its row after a confirm click. The row then says where it is in the queue and the button turns into Unqueue.
 - **Jump to the branch.** The terminal button opens the space on that branch and shows when an agent is working there.
 - **Bulk bot comments.** On PRs in the PostHog org, select many and post a review bot command on all of them after a confirm click. Security review adds the `security-review` label instead. Other repos never show the checkboxes.
 - **Sidebar count.** The Apps entry shows how many PRs have failing CI, requested changes or conflicts.
@@ -99,6 +99,7 @@ This goes in your own layout. Still on the shipped one? Clone it first with `her
 - Ready for review takes the selected drafts out of draft. It asks once and keeps the selection, so you can request a review next.
 - Copy puts the selected PRs on your clipboard as a list, one `- <link> <title>` per line.
 - Queue on a row submits that PR to the merge queue. It asks once ("Queue?") and then comments `/trunk merge`.
+- While a PR is in the queue the button reads Unqueue. It asks once ("Unqueue?") and then comments `/trunk cancel`.
 - A PR in the merge queue reads "In merge queue", "Testing in queue" or "Merging soon" instead of "Ready".
 
 Switching space or tab closes the app by itself. To also leave when you click the space you are already in, add this line to your spaces and agents mods, right before they select:
@@ -125,7 +126,7 @@ Cmd+1 to Cmd+5 pick a tab while the app has the keyboard. Nothing else is bound 
 The settings sit at the top of `mods/pull-requests/main.js`.
 
 - `BULK_ACTIONS`: what the bulk buttons do. Each one posts its `comment`, adds its `addLabel` label or marks drafts ready with `ready`.
-- `QUEUE_COMMENTS`: the comment that submits a PR to the merge queue, per repo. Repos not listed get a dim Queue button.
+- `QUEUE_COMMENTS`: the comments that submit a PR to the merge queue (`add`) and take it out (`remove`), per repo. Repos not listed get a dim Queue button.
 - `BOT_OWNER`: the org whose PRs get checkboxes and bulk comments.
 - `FIX_TASK`: the first message the Fix agent gets. As shipped it is `/cgreen <PR url>`, a skill that commits and pushes. Put your own skill or instructions here.
 - `STALE_DAYS`: PRs quieter than this fold away at the bottom of the list.
