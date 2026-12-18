@@ -466,6 +466,7 @@ export default class PullRequests extends View {
     const canQueue = Boolean(queueComment) && !queued && !pr.draft;
     const queueTip = queued ? "Already submitted to the merge queue" : !queueComment ? "This repo has no merge queue" : pr.draft ? "Drafts can't be queued" : `Comments "${queueComment}" to submit this PR to the merge queue`;
     return bar
+      .child(button("hide", icon(hidden ? "eye" : "eye-off").size(15), hidden ? "Unhide" : "Hide this pull request", hidden ? t.accent : t.muted, (cx) => this.setHidden(pr, !hidden, cx)))
       .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
         .text_color(enabled ? t.foreground : t.dim)
         .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)))
@@ -489,8 +490,7 @@ export default class PullRequests extends View {
         .child(busy === "queue" ? spinner() : icon(queued ? "check" : "git-merge").size(15))
         .child(asking ? "Queue?" : queued ? "Queued" : "Queue"))
       .child(button("space", terminalGlyph, live ? `Go to ${live.name}` : "Open this branch in a space", liveColor, (cx) => this.open(pr, cx, false)))
-      .children(links)
-      .child(button("hide", icon(hidden ? "eye" : "eye-off").size(15), hidden ? "Unhide" : "Hide this pull request", hidden ? t.accent : t.muted, (cx) => this.setHidden(pr, !hidden, cx)));
+      .children(links);
   }
 
   row({ pr, depth, stack }, index, rows, t, c, cols, paneList) {

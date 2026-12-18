@@ -36,7 +36,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 - A PR in the merge queue says so in that pill instead of "Ready", in cyan (`ansi6`): "Submitted to queue", "In merge queue", "Testing in queue" with a spinner or "Merging soon". Conflicts and failing checks still win.
 - An amber pill with a count when review threads are unresolved.
 - When it last changed: "30m ago".
-- Six actions in a 300px column: Fix, Queue, a terminal icon, copy, open and hide.
+- Six actions in a 300px column: hide, Fix, Queue, a terminal icon, copy and open. Hide comes first, away from the far right where open sits.
 
 Every pill uses the same recipe: its color for text, 35% alpha for the border and 12% alpha for the fill.
 
