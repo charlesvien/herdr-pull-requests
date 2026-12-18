@@ -36,7 +36,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 - A PR in the merge queue says so in that pill instead of "Ready", in cyan (`ansi6`): "Submitted to queue", "In merge queue", "Testing in queue" with a spinner or "Merging soon". Conflicts and failing checks still win.
 - An amber pill with a count when review threads are unresolved.
 - When it last changed: "30m ago".
-- Six actions in a 300px column: Fix and Queue with labels, then four icon buttons: hide, a terminal icon, copy and open. Hide is the first icon, away from the far right where open sits.
+- Six actions in a 324px column: Fix and Queue with labels, then four icon buttons: hide, a terminal icon, copy and open. Hide is the first icon, away from the far right where open sits.
 
 Every pill uses the same recipe: its color for text, 35% alpha for the border and 12% alpha for the fill.
 
@@ -63,6 +63,8 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 **Row actions.**
 
 - Fix is lit when CI fails, changes were requested, the PR conflicts or threads are unresolved. It starts the first installed agent on the PR's branch and sends it `/cgreen <PR url>`. The agent always gets a new space with one tab named "Fix #number", also when a space is already open on that branch. That is a Claude Code skill that fixes failing checks, bot review threads and conflicts, pushes and repeats until CI is green. It never replies and never merges. The agent commits and pushes without asking, so the tooltip says so.
+- A PR has one fix thread at a time. While a tab named "Fix #number" is open in a space on that PR's branch or in its repo folder, the button shows that agent: "Fixing" with a spinner while it works, "Blocked" when it needs you and "Waiting" when it is idle while the PR still has something to fix or checks running. A click goes to that tab and starts nothing. Closing the tab or its space frees the button.
+- From the click until the agent reports that it is working, or 15 seconds at most, the button reads "Fixing" and takes no clicks.
 - Queue submits the PR to the merge queue by commenting `/trunk merge` on it. A repo has a queue when it is in `QUEUE_REPOS` (`PostHog/posthog` as shipped) or when Trunk has commented on one of your open PRs there. Queue is dim on drafts and on repos without a queue.
 - Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts.
 - While the PR is in the queue the button reads "Unqueue" with an x. It asks the same way ("Unqueue?") and then comments `/trunk cancel`, which takes the PR out of the queue.
@@ -131,6 +133,7 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 - `checkout.js`: finding the local repo, the worktree and the space for a branch
 - Commands: `pull-requests.refresh`, `.filter`, `.sort` and `.select`
 - It writes `shared("pull-requests.attention")` as `{ count, at }` after each fetch and each time a PR is hidden or brought back. The count is the open PRs with failing CI, changes requested or conflicts, leaving out hidden and old ones. `at` is the time of the fetch. The sidebar ignores a count older than 20 minutes.
+- It writes `shared("pull-requests.fixing")` as a map of PR id to click time while a fix is starting, and removes the entry once the fix tab exists or the start fails. Every copy reads it, so a second copy or a reload still sees the claim. An entry older than 15 minutes is ignored.
 - Filter, sort, the show-old choice and the ids of hidden PRs persist in `localStorage`.
 
 **From `herdr`:** `exec`, `spaces`, `panes`, `focused`, `layout`, `window`, `theme`, `settings`, `props`, `shared`, `setShared`, `run`, `notify`, `knownAgents`, `checking`, `nextCommand`, `home`, `appHome`, `readTextFile`.
@@ -161,6 +164,8 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 - Trunk reports the merge queue only by rewriting its one comment on the PR. That comment can sit anywhere in the thread, so find it by author. It carries its submit checkbox ("PR Submit Checkbox") whenever the PR is out of the queue. Test for the checkbox, not the status sentence: Trunk has more than twenty of those.
 - Trunk takes a few seconds to answer a Queue or Unqueue click. Show the PR as submitted, or as out of the queue, for 30 seconds even when a fetch says otherwise.
 - Arm Queue and Unqueue under different ids. A PR that enters the queue while "Queue?" is showing must not turn the second click into a cancel.
+- The fix lock is the tab itself, found by name, not a saved flag. A flag goes stale when the tab is closed. Do not lock on the agent's working status either: the skill ends its turn while it waits on CI, so an idle agent can be mid-fix.
+- A space made with `run("space.new")` is not in `spaces()` until the call has returned. Wait for the tab before you drop the starting claim.
 - `window_drag` belongs on the title bar block only. On the body, a double click on a row maximizes the window.
 - Every control inside a row must call `cx.stop_propagation()` in its click. Without it the click also toggles the row.
 - A PR from a fork is never a parent. Fork branches are often called `main` and would adopt every PR based on `main`.
@@ -187,6 +192,7 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
 - A PR in the merge queue names its queue state in the checks pill and reads "Unqueue" on its button.
+- With a tab named "Fix #number" open on a PR's branch, that row reads "Waiting", "Fixing" or "Blocked" instead of "Fix". Closing the tab brings "Fix" back.
 - Hiding a PR moves it to Hidden and lowers the counts. It is still hidden after Herdr restarts. The eye button on Hidden puts it back.
 - Merged shows 25 rows, newest merge first, with no checkboxes.
 - Queue, Unqueue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.

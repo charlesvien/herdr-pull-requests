@@ -15,6 +15,17 @@ const SORTS = { newest: "Newest", oldest: "Oldest", updated: "Updated" };
 const KEY_CONTEXT = "PullRequests";
 const showAction = (filter) => `pull_requests_show_${filter.id}`;
 const FIX_TASK = (url) => `/cgreen ${url}`;
+const fixTab = (pr) => `Fix #${pr.number}`;
+const FIX_STATES = {
+  ready: ["Fix", "Start an agent that runs /cgreen on this PR. It commits and pushes fixes until CI is green"],
+  none: ["Fix", "Nothing to fix"],
+  starting: ["Fixing", "Starting the fix agent"],
+  working: ["Fixing", "A fix agent is working on this PR. Click to go to it"],
+  blocked: ["Blocked", "The fix agent needs you. Click to go to it"],
+  waiting: ["Waiting", "The fix agent is idle between rounds. Click to go to it. Close its space to start a new fix"],
+};
+const FIXING_KEY = "pull-requests.fixing";
+const FIX_CLAIM = 900000;
 const BOT_OWNER = "PostHog";
 const BULK_ACTIONS = [
   { id: "stamp", label: "Stamp", icon: "stamp", comment: "@PostHog stamp" },
@@ -37,7 +48,7 @@ const ATTENTION_KEY = "pull-requests.attention";
 const OPEN_KEY = "apps.open";
 const COPIED_LIST = "selection";
 const BAR = 56;
-const ACTIONS = 300;
+const ACTIONS = 324;
 const LINKS = 64;
 const QUEUE = 96;
 
@@ -359,6 +370,38 @@ export default class PullRequests extends View {
     return this.argv;
   }
 
+  fixThread(pr, paneList) {
+    const name = fixTab(pr);
+    const repo = `/${pr.repo.split("/")[1]}/`;
+    for (const space of spaces()) {
+      const tab = space.machine ? null : space.tabs.find((tab) => tab.name === name);
+      if (tab && (space.branch === pr.head || `${spaceFolder(space, paneList) ?? ""}/`.includes(repo))) return { space, tab };
+    }
+    return null;
+  }
+
+  // Other copies of this view and a reload can't see busy, so a starting fix is claimed in shared state.
+  fixClaimed(pr) {
+    return Date.now() - (shared(FIXING_KEY)?.[pr.id] ?? 0) < FIX_CLAIM;
+  }
+
+  claimFix(pr, on) {
+    const others = Object.entries(shared(FIXING_KEY) ?? {}).filter(([id, at]) => id !== pr.id && Date.now() - at < FIX_CLAIM);
+    setShared(FIXING_KEY, Object.fromEntries(on ? [...others, [pr.id, Date.now()]] : others));
+  }
+
+  fix(pr, cx) {
+    const thread = this.fixThread(pr, panes());
+    if (thread) {
+      run("space.select", { id: thread.space.id });
+      run("tab.select", { id: thread.tab.id });
+      return;
+    }
+    if (this.busy[pr.id] || this.fixClaimed(pr)) return;
+    this.claimFix(pr, true);
+    this.open(pr, cx, true);
+  }
+
   open(pr, cx, fix) {
     if (this.busy[pr.id]) return;
     this.busy[pr.id] = fix ? "agent" : "space";
@@ -372,11 +415,14 @@ export default class PullRequests extends View {
           else run("space.new", { folder: path });
           return;
         }
-        run("space.new", { folder: path, argv: await this.agentArgv(), task: FIX_TASK(pr.url), tab: `Fix #${pr.number}` });
+        run("space.new", { folder: path, argv: await this.agentArgv(), task: FIX_TASK(pr.url), tab: fixTab(pr) });
+        const started = () => ["working", "blocked"].includes(this.fixThread(pr, panes())?.tab.status);
+        for (let tries = 0; tries < 150 && !started(); tries++) await new Promise((resolve) => cx.timer.after(100, resolve));
       } catch (error) {
         notify({ title: `Couldn't open ${pr.repo}#${pr.number}`, body: String(error?.message ?? error), level: "error" });
       } finally {
         delete this.busy[pr.id];
+        if (fix) this.claimFix(pr, false);
         cx.notify();
       }
     });
@@ -466,6 +512,18 @@ export default class PullRequests extends View {
     const enabled = fixable(pr);
     const busy = this.busy[pr.id];
     const spinner = () => icon("spinner").size(14).spin(900);
+    const thread = this.fixThread(pr, paneList);
+    const agent = thread?.tab.status;
+    const fixState = agent === "working" || agent === "blocked"
+      ? agent
+      : busy === "agent" || (!thread && this.fixClaimed(pr))
+        ? "starting"
+        : thread
+          ? enabled || pr.checks.state === "running" ? "waiting" : "none"
+          : enabled ? "ready" : "none";
+    const [fixLabel, fixTip] = FIX_STATES[fixState];
+    const fixColor = { none: t.dim, working: t.working, blocked: t.blocked, waiting: agent === "done" ? t.done : t.accent }[fixState] ?? t.foreground;
+    const fixClicks = fixState !== "none" && fixState !== "starting";
     const liveColor = live ? ({ working: t.working, blocked: t.blocked, done: t.done }[live.status] ?? t.accent) : t.muted;
     const terminalGlyph = busy === "space" || live?.status === "working" ? spinner() : icon("terminal").size(15);
     const hasQueue = this.queueRepos.has(pr.repo);
@@ -480,15 +538,15 @@ export default class PullRequests extends View {
         : pr.draft ? "Drafts can't be queued" : `Comments "${QUEUE_COMMENTS.add}" to submit this PR to the merge queue`;
     return bar
       .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
-        .text_color(enabled ? t.foreground : t.dim)
-        .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)))
-        .tooltip(enabled ? "Start an agent that runs /cgreen on this PR. It commits and pushes fixes until CI is green" : "Nothing to fix")
+        .text_color(fixColor)
+        .when(fixClicks, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)))
+        .tooltip(fixTip)
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          if (enabled) this.open(pr, cx, true);
+          if (fixClicks) this.fix(pr, cx);
         })
-        .child(busy === "agent" ? spinner() : icon("bot").size(15))
-        .child("Fix"))
+        .child(fixState === "starting" || fixState === "working" ? spinner() : icon("bot").size(15))
+        .child(fixLabel))
       .child(h_flex().id(`queue-${pr.id}`).h(28).w(QUEUE).mr(4).gap(6).flex_none().items_center().justify_center().rounded(6).font_medium()
         .text_color(asking ? t.solid_foreground : canQueue ? t.foreground : t.dim)
         .when(asking, (el) => el.bg(t.solid))

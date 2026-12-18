@@ -26,7 +26,7 @@
 - **Tabs.** All, Ready, Draft, Merged and Hidden. Ready is every PR that is not a draft.
 - **Hide.** Hide a PR from its row for good. The Hidden tab lists them so you can bring one back.
 - **Merged.** A tab with your 25 most recently merged PRs.
-- **Fix.** Starts an agent in a new space on the PR's branch that runs the `cgreen` skill: it pushes fixes until CI is green. It reuses the worktree for that branch or makes one.
+- **Fix.** Starts an agent in a new space on the PR's branch that runs the `cgreen` skill: it pushes fixes until CI is green. It reuses the worktree for that branch or makes one. Each PR gets one fix thread: while it is open the button shows what the agent is doing and takes you to it.
 - **Queue.** Submits a PR to the merge queue from its row after a confirm click. The row then says where it is in the queue and the button turns into Unqueue.
 - **Jump to the branch.** The terminal button opens the space on that branch and shows when an agent is working there.
 - **Bulk bot comments.** On PRs in the PostHog org, select many and post a review bot command on all of them after a confirm click. Security review adds the `security-review` label instead. Other repos never show the checkboxes.
@@ -98,6 +98,7 @@ This goes in your own layout. Still on the shipped one? Clone it first with `her
 - Security review adds the `security-review` label to the selected PRs. It asks once too.
 - Ready for review takes the selected drafts out of draft. It asks once and keeps the selection, so you can request a review next.
 - Copy puts the selected PRs on your clipboard as a list, one `- <link> <title>` per line.
+- Fix reads Fixing, Blocked or Waiting while its agent's tab is open. Click it to go there. Close that tab or its space to start a new fix.
 - Queue on a row submits that PR to the merge queue. It asks once ("Queue?") and then comments `/trunk merge`.
 - While a PR is in the queue the button reads Unqueue. It asks once ("Unqueue?") and then comments `/trunk cancel`.
 - A PR in the merge queue reads "In merge queue", "Testing in queue" or "Merging soon" instead of "Ready".
