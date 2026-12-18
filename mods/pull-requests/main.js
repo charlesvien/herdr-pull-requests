@@ -1,14 +1,13 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { spaces, panes, theme, settings, run, props, shared, setShared, notify, knownAgents, checking, nextCommand } from "herdr";
-import { fetchPrs, fetchMerged, postComment, addLabel, markReady, onEach, arrange, attention, needsReview, ready, fixable } from "./github.js";
+import { fetchPrs, fetchMerged, postComment, addLabel, markReady, onEach, arrange, attention, fixable } from "./github.js";
 import { Checkouts, spaceFolder } from "./checkout.js";
 
 const FILTERS = [
   { id: "all", label: "All", test: () => true, empty: "No open pull requests" },
-  { id: "attention", label: "Needs attention", icon: "circle-alert", tone: "bad", test: attention, empty: "Nothing needs attention" },
-  { id: "review", label: "Needs review", icon: "eye", tone: "warn", test: needsReview, empty: "Nothing is waiting for review" },
-  { id: "ready", label: "Ready to merge", icon: "circle-check", tone: "ok", test: ready, empty: "Nothing is ready to merge yet" },
+  { id: "ready", label: "Ready", icon: "pull-request", tone: "ok", test: (pr) => !pr.draft, empty: "No pull requests out of draft" },
+  { id: "draft", label: "Draft", icon: "pull-request-draft", tone: "quiet", test: (pr) => pr.draft, empty: "No draft pull requests" },
   { id: "merged", label: "Merged", icon: "git-merge", tone: "merged", empty: "No merged pull requests" },
 ];
 const SORTS = { newest: "Newest", oldest: "Oldest", updated: "Updated" };
@@ -513,7 +512,7 @@ export default class PullRequests extends View {
       if (opened) cx.timer.after(0, () => this.handle.focus());
     }
 
-    const c = { ok: t.ansi2, run: t.ansi4, warn: t.ansi3, bad: t.ansi1, stack: t.ansi5, merged: t.ansi5, queue: t.ansi6 };
+    const c = { ok: t.ansi2, run: t.ansi4, warn: t.ansi3, bad: t.ansi1, stack: t.ansi5, merged: t.ansi5, queue: t.ansi6, quiet: t.muted };
     const all = this.prs ?? [];
     const stale = all.filter(isStale).length;
     const scoped = this.showStale ? all : all.filter((pr) => !isStale(pr));

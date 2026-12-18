@@ -21,7 +21,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 
 **Inside the card, top to bottom.**
 
-- A 52px toolbar. On the left a segmented filter on the `raised` color: All, Needs attention, Needs review, Ready to merge, Merged. Each segment is 26px tall. The first four show a count. The last four carry a 14px icon in red (`ansi1`), amber (`ansi3`), green (`ansi2`) and purple (`ansi5`). On the right a 280 by 30px search field and a 28px refresh button.
+- A 52px toolbar. On the left a segmented filter on the `raised` color: All, Ready, Draft, Merged. Each segment is 26px tall. All but Merged show a count. The last three carry a 14px icon: green (`ansi2`) for Ready, `muted` for Draft and purple (`ansi5`) for Merged. On the right a 280 by 30px search field and a 28px refresh button.
 - A 36px header row: TITLE, STATUS and UPDATED in 10.5px semibold `dim`, with a sort toggle on the far right.
 - The list, one 60px row per PR.
 
@@ -72,8 +72,8 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 
 **Finding things.**
 
-- The filter is exclusive and remembered. Needs attention means failing CI, changes requested or conflicts. Needs review means review is required on a PR that is not a draft. Ready to merge means approved, not a draft, no conflicts, not in the merge queue and CI passing or absent.
-- Cmd+1 to Cmd+5 pick the filter in toolbar order while the page has the keyboard, also while typing in search.
+- The filter is exclusive and remembered. Ready means not a draft. Draft means a draft.
+- Cmd+1 to Cmd+4 pick the filter in toolbar order while the page has the keyboard, also while typing in search.
 - The sort toggle cycles Newest, Oldest and Updated. Stacks move as one.
 - Merged lists your 25 most recently merged PRs, newest merge first. Its rows have no checkbox, no status pills and no sort toggle. The time column is headed MERGED and says when each one merged. The only row actions are Copy and Open.
 - Search matches title, `repo#number`, `@author` and branch. It also searches the hidden old PRs.
@@ -125,10 +125,10 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **`mods/pull-requests`.** `{ "app": true }` draws the card and takes the keyboard when opened. Without props it also works as a tab: `tab.new { mod: "pull-requests" }`.
 
 - `main.js`: the view, selection and actions
-- `github.js`: fetching open and merged PRs, the three filter tests and the stack order
+- `github.js`: fetching open and merged PRs, the attention test and the stack order
 - `checkout.js`: finding the local repo, the worktree and the space for a branch
 - Commands: `pull-requests.refresh`, `.filter`, `.sort` and `.select`
-- It writes `shared("pull-requests.attention")` as `{ count, at }` after each fetch. The sidebar ignores a count older than 20 minutes.
+- It writes `shared("pull-requests.attention")` as `{ count, at }` after each fetch. The count is the open PRs with failing CI, changes requested or conflicts, leaving out old ones. The sidebar ignores a count older than 20 minutes.
 - Filter, sort and the show-old choice persist in `localStorage`.
 
 **From `herdr`:** `exec`, `spaces`, `panes`, `focused`, `layout`, `window`, `theme`, `settings`, `props`, `shared`, `setShared`, `run`, `notify`, `knownAgents`, `checking`, `nextCommand`, `home`, `appHome`, `readTextFile`.
@@ -181,6 +181,6 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - A PR whose base is another open PR's branch sits 22px to the right of it, under a badge with the right count.
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
-- A PR in the merge queue names its queue state in the checks pill, reads "Queued" on its button and is not counted in Ready to merge.
+- A PR in the merge queue names its queue state in the checks pill and reads "Queued" on its button.
 - Merged shows 25 rows, newest merge first, with no checkboxes.
 - Queue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.

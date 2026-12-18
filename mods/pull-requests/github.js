@@ -173,8 +173,6 @@ export async function fetchMerged() {
 }
 
 export const attention = (pr) => pr.checks.state === "failing" || pr.review === "changes" || pr.conflicts;
-export const needsReview = (pr) => pr.review === "required" && !pr.draft;
-export const ready = (pr) => pr.review === "approved" && !pr.draft && !pr.conflicts && !pr.queue && (pr.checks.state === "passing" || pr.checks.state === "none");
 export const fixable = (pr) => attention(pr) || pr.threads > 0;
 
 export function arrange(prs, sort, match) {
