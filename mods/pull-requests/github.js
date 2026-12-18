@@ -113,7 +113,7 @@ async function queueStates() {
   return new Map(comments.filter(Boolean).map((comment) => [prOf.get(comment.id), queueState(comment.body)]));
 }
 
-function toPr(node, conflicts, queue) {
+function toPr(node, conflicts, queues) {
   const commit = node.commits?.nodes?.[0]?.commit;
   return {
     id: node.id,
@@ -135,14 +135,15 @@ function toPr(node, conflicts, queue) {
     sha: commit?.oid,
     checks: checksOf(commit?.statusCheckRollup),
     conflicts,
-    queue,
+    queue: queues?.get(node.id) ?? null,
+    queueBot: Boolean(queues?.has(node.id)),
   };
 }
 
 export async function fetchPrs() {
   const [list, merge, queues] = await Promise.all([gql(LIST, SEARCH), gql(MERGEABLE, SEARCH).catch(() => null), queueStates().catch(() => null)]);
   const conflicting = new Set((merge?.search.nodes ?? []).filter((node) => node.mergeable === "CONFLICTING").map((node) => node.id));
-  const prs = list.search.nodes.filter((node) => node.id).map((node) => toPr(node, conflicting.has(node.id), queues?.get(node.id) ?? null));
+  const prs = list.search.nodes.filter((node) => node.id).map((node) => toPr(node, conflicting.has(node.id), queues));
   await onEach(
     prs.filter((pr) => pr.checks.failed > 0),
     async (pr) => {

@@ -23,7 +23,8 @@ const BULK_ACTIONS = [
   { id: "security", label: "Security review", icon: "shield", addLabel: "security-review" },
   { id: "ready", label: "Ready for review", icon: "pull-request", ready: true },
 ];
-const QUEUE_COMMENTS = { "PostHog/posthog": { add: "/trunk merge", remove: "/trunk cancel" } };
+const QUEUE_COMMENTS = { add: "/trunk merge", remove: "/trunk cancel" };
+const QUEUE_REPOS = ["PostHog/posthog"];
 const QUEUE_LABELS = {
   submitted: ["Submitted to queue", "Joins the merge queue once its required checks and approvals pass"],
   waiting: ["In merge queue", "Waiting for its turn to be tested"],
@@ -134,6 +135,7 @@ export default class PullRequests extends View {
     this.busy = {};
     this.copied = null;
     this.queueClicks = new Map();
+    this.queueRepos = new Set(QUEUE_REPOS);
     this.selected = new Set();
     this.hidden = storedIds("hidden");
     this.anchor = null;
@@ -191,6 +193,7 @@ export default class PullRequests extends View {
       try {
         const [prs, merged] = await Promise.all([fetchPrs(), fetchMerged().catch(() => null)]);
         this.prs = prs;
+        for (const pr of prs) if (pr.queueBot) this.queueRepos.add(pr.repo);
         this.merged = merged ?? this.merged;
         this.keepQueued();
         this.error = null;
@@ -325,7 +328,7 @@ export default class PullRequests extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await postComment(pr, QUEUE_COMMENTS[pr.repo][on ? "add" : "remove"]);
+        await postComment(pr, QUEUE_COMMENTS[on ? "add" : "remove"]);
         this.queueClicks.set(pr.id, { at: Date.now(), on });
         this.keepQueued();
         notify({ title: `${on ? "Queued" : "Unqueued"} ${pr.repo}#${pr.number}`, level: "success" });
@@ -465,16 +468,16 @@ export default class PullRequests extends View {
     const spinner = () => icon("spinner").size(14).spin(900);
     const liveColor = live ? ({ working: t.working, blocked: t.blocked, done: t.done }[live.status] ?? t.accent) : t.muted;
     const terminalGlyph = busy === "space" || live?.status === "working" ? spinner() : icon("terminal").size(15);
-    const comments = QUEUE_COMMENTS[pr.repo];
+    const hasQueue = this.queueRepos.has(pr.repo);
     const queued = Boolean(pr.queue);
     const asking = this.armed?.id === `${queued ? "unqueue" : "queue"}-${pr.id}`;
-    const canQueue = Boolean(comments) && (queued || !pr.draft);
-    const [queueGlyph, queueLabel] = !queued ? ["git-merge", "Queue"] : comments ? ["x", "Unqueue"] : ["check", "Queued"];
-    const queueTip = !comments
-      ? queued ? "In the merge queue" : "This repo has no merge queue"
+    const canQueue = hasQueue && (queued || !pr.draft);
+    const [queueGlyph, queueLabel] = queued ? ["x", "Unqueue"] : ["git-merge", "Queue"];
+    const queueTip = !hasQueue
+      ? "This repo has no merge queue"
       : queued
-        ? `Comments "${comments.remove}" to take this PR out of the merge queue`
-        : pr.draft ? "Drafts can't be queued" : `Comments "${comments.add}" to submit this PR to the merge queue`;
+        ? `Comments "${QUEUE_COMMENTS.remove}" to take this PR out of the merge queue`
+        : pr.draft ? "Drafts can't be queued" : `Comments "${QUEUE_COMMENTS.add}" to submit this PR to the merge queue`;
     return bar
       .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
         .text_color(enabled ? t.foreground : t.dim)
@@ -487,7 +490,7 @@ export default class PullRequests extends View {
         .child(busy === "agent" ? spinner() : icon("bot").size(15))
         .child("Fix"))
       .child(h_flex().id(`queue-${pr.id}`).h(28).w(QUEUE).mr(4).gap(6).flex_none().items_center().justify_center().rounded(6).font_medium()
-        .text_color(asking ? t.solid_foreground : canQueue ? t.foreground : queued ? t.accent : t.dim)
+        .text_color(asking ? t.solid_foreground : canQueue ? t.foreground : t.dim)
         .when(asking, (el) => el.bg(t.solid))
         .when(canQueue, (el) => el.cursor_pointer())
         .when(canQueue && !asking, (el) => el.hover((s) => s.bg(t.selected)))

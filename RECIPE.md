@@ -63,9 +63,9 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 **Row actions.**
 
 - Fix is lit when CI fails, changes were requested, the PR conflicts or threads are unresolved. It starts the first installed agent on the PR's branch and sends it `/cgreen <PR url>`. The agent always gets a new space with one tab named "Fix #number", also when a space is already open on that branch. That is a Claude Code skill that fixes failing checks, bot review threads and conflicts, pushes and repeats until CI is green. It never replies and never merges. The agent commits and pushes without asking, so the tooltip says so.
-- Queue submits the PR to the merge queue by commenting on it: `/trunk merge` on `PostHog/posthog` as shipped. It is dim on drafts and on repos with no queue comment set.
+- Queue submits the PR to the merge queue by commenting `/trunk merge` on it. A repo has a queue when it is in `QUEUE_REPOS` (`PostHog/posthog` as shipped) or when Trunk has commented on one of your open PRs there. Queue is dim on drafts and on repos without a queue.
 - Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts.
-- While the PR is in the queue the button reads "Unqueue" with an x. It asks the same way ("Unqueue?") and then comments `/trunk cancel`, which takes the PR out of the queue. On a repo with no queue comments set it reads "Queued" and does nothing.
+- While the PR is in the queue the button reads "Unqueue" with an x. It asks the same way ("Unqueue?") and then comments `/trunk cancel`, which takes the PR out of the queue.
 - The terminal icon goes to the space on that branch or opens one.
 - Fix and the terminal icon reuse the worktree that has the branch checked out. If there is none they create one and say so in a toast.
 - Copy puts the PR link on the clipboard and shows a check for 1.4 seconds.

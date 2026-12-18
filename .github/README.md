@@ -126,7 +126,8 @@ Cmd+1 to Cmd+5 pick a tab while the app has the keyboard. Nothing else is bound 
 The settings sit at the top of `mods/pull-requests/main.js`.
 
 - `BULK_ACTIONS`: what the bulk buttons do. Each one posts its `comment`, adds its `addLabel` label or marks drafts ready with `ready`.
-- `QUEUE_COMMENTS`: the comments that submit a PR to the merge queue (`add`) and take it out (`remove`), per repo. Repos not listed get a dim Queue button.
+- `QUEUE_COMMENTS`: the comments that submit a PR to the merge queue (`add`) and take it out (`remove`).
+- `QUEUE_REPOS`: repos that always get the Queue button. A repo where Trunk has commented on one of your open PRs gets it too.
 - `BOT_OWNER`: the org whose PRs get checkboxes and bulk comments.
 - `FIX_TASK`: the first message the Fix agent gets. As shipped it is `/cgreen <PR url>`, a skill that commits and pushes. Put your own skill or instructions here.
 - `STALE_DAYS`: PRs quieter than this fold away at the bottom of the list.
