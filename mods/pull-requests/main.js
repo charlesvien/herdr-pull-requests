@@ -9,6 +9,7 @@ const FILTERS = [
   { id: "ready", label: "Ready", icon: "pull-request", tone: "ok", test: (pr) => !pr.draft, empty: "No pull requests out of draft" },
   { id: "draft", label: "Draft", icon: "pull-request-draft", tone: "quiet", test: (pr) => pr.draft, empty: "No draft pull requests" },
   { id: "merged", label: "Merged", icon: "git-merge", tone: "merged", empty: "No merged pull requests" },
+  { id: "hidden", label: "Hidden", icon: "eye-off", tone: "quiet", test: () => true, empty: "No hidden pull requests" },
 ];
 const SORTS = { newest: "Newest", oldest: "Oldest", updated: "Updated" };
 const KEY_CONTEXT = "PullRequests";
@@ -35,7 +36,7 @@ const ATTENTION_KEY = "pull-requests.attention";
 const OPEN_KEY = "apps.open";
 const COPIED_LIST = "selection";
 const BAR = 56;
-const ACTIONS = 270;
+const ACTIONS = 300;
 const LINKS = 64;
 const QUEUE = 86;
 
@@ -108,6 +109,14 @@ function store(key, value) {
   } catch {}
 }
 
+function storedIds(key) {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(key) ?? "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
 export default class PullRequests extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
@@ -126,6 +135,7 @@ export default class PullRequests extends View {
     this.copied = null;
     this.queued = new Map();
     this.selected = new Set();
+    this.hidden = storedIds("hidden");
     this.anchor = null;
     this.armed = null;
     this.posting = null;
@@ -186,7 +196,8 @@ export default class PullRequests extends View {
         this.error = null;
         const open = new Set(this.prs.map((pr) => pr.id));
         this.selected = new Set([...this.selected].filter((id) => open.has(id)));
-        setShared(ATTENTION_KEY, { count: this.prs.filter((pr) => !isStale(pr) && attention(pr)).length, at: Date.now() });
+        this.fetched = Date.now();
+        this.shareAttention();
       } catch (error) {
         this.error = String(error?.message ?? error);
       } finally {
@@ -211,6 +222,19 @@ export default class PullRequests extends View {
   setStale(show, cx) {
     this.showStale = show;
     store("stale", show ? "show" : "hide");
+    cx.notify();
+  }
+
+  shareAttention() {
+    setShared(ATTENTION_KEY, { count: this.prs.filter((pr) => !this.hidden.has(pr.id) && !isStale(pr) && attention(pr)).length, at: this.fetched });
+  }
+
+  setHidden(pr, hide, cx) {
+    if (hide) this.hidden.add(pr.id);
+    else this.hidden.delete(pr.id);
+    store("hidden", JSON.stringify([...this.hidden]));
+    this.selected.delete(pr.id);
+    this.shareAttention();
     cx.notify();
   }
 
@@ -433,6 +457,7 @@ export default class PullRequests extends View {
     if (pr.merged) return bar.children(links);
 
     const live = this.liveSpace(pr, paneList);
+    const hidden = this.hidden.has(pr.id);
     const enabled = fixable(pr);
     const busy = this.busy[pr.id];
     const spinner = () => icon("spinner").size(14).spin(900);
@@ -467,7 +492,8 @@ export default class PullRequests extends View {
         .child(busy === "queue" ? spinner() : icon(queued ? "check" : "git-merge").size(15))
         .child(asking ? "Queue?" : queued ? "Queued" : "Queue"))
       .child(button("space", terminalGlyph, live ? `Go to ${live.name}` : "Open this branch in a space", liveColor, (cx) => this.open(pr, cx, false)))
-      .children(links);
+      .children(links)
+      .child(button("hide", icon(hidden ? "eye" : "eye-off").size(15), hidden ? "Unhide" : "Hide this pull request", hidden ? t.accent : t.muted, (cx) => this.setHidden(pr, !hidden, cx)));
   }
 
   row({ pr, depth, stack }, index, rows, t, c, cols, paneList) {
@@ -514,15 +540,18 @@ export default class PullRequests extends View {
 
     const c = { ok: t.ansi2, run: t.ansi4, warn: t.ansi3, bad: t.ansi1, stack: t.ansi5, merged: t.ansi5, queue: t.ansi6, quiet: t.muted };
     const all = this.prs ?? [];
-    const stale = all.filter(isStale).length;
-    const scoped = this.showStale ? all : all.filter((pr) => !isStale(pr));
+    const hidden = all.filter((pr) => this.hidden.has(pr.id));
+    const shown = all.filter((pr) => !this.hidden.has(pr.id));
+    const stale = shown.filter(isStale).length;
+    const scoped = this.showStale ? shown : shown.filter((pr) => !isStale(pr));
     const needle = this.query.trim().toLowerCase();
     const filter = FILTERS.find((candidate) => candidate.id === this.filter) ?? FILTERS[0];
     const merged = filter.id === "merged";
+    const hiding = filter.id === "hidden";
     const matches = (pr) => !needle || `${pr.title} ${pr.repo}#${pr.number} @${pr.author} ${pr.head}`.toLowerCase().includes(needle);
     const rows = merged
       ? (this.merged ?? []).filter(matches).map((pr) => ({ pr, depth: 0, stack: 0 }))
-      : arrange(needle ? all : scoped, this.sort, (pr) => filter.test(pr) && matches(pr));
+      : arrange(hiding ? hidden : needle ? shown : scoped, this.sort, (pr) => filter.test(pr) && matches(pr));
     this.rows = rows;
     const ids = selectableIds(rows);
     const chosen = rows.filter((row) => selectable(row.pr) && this.selected.has(row.pr.id)).map((row) => row.pr);
@@ -537,7 +566,7 @@ export default class PullRequests extends View {
     const toolbar = h_flex().h(52).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
       .child(h_flex().flex_none().p(3).gap(2).rounded(9).bg(t.raised).children(FILTERS.map((option) => {
         const on = option.id === filter.id;
-        const count = option.test ? scoped.filter(option.test).length : (this.merged?.length ?? 0);
+        const count = option.test ? (option.id === "hidden" ? hidden : scoped).filter(option.test).length : (this.merged?.length ?? 0);
         const labelled = !compact || !option.icon;
         return h_flex().id(`filter-${option.id}`).h(26).px(10).gap(7).items_center().rounded(6).cursor_pointer().font_medium()
           .text_color(on ? t.foreground : t.muted)
@@ -611,7 +640,7 @@ export default class PullRequests extends View {
       .child(chosen.length ? bulk : labels);
 
     const staleNote = h_flex().h(44).flex_none().px(16).gap(10).items_center().text_size(12).text_color(t.dim)
-      .child(this.showStale ? `Showing ${plural(stale, "pull request")} with no activity in ${STALE_DAYS} days` : `${plural(stale, "pull request")} with no activity in ${STALE_DAYS} days ${stale === 1 ? "is" : "are"} hidden`)
+      .child(this.showStale ? `Showing ${plural(stale, "pull request")} with no activity in ${STALE_DAYS} days` : `${plural(stale, "pull request")} with no activity in ${STALE_DAYS} days ${stale === 1 ? "is" : "are"} not shown`)
       .child(div().id("stale").px(6).h(22).flex().items_center().rounded(5).cursor_pointer().text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => this.setStale(!this.showStale, cx))
@@ -640,7 +669,7 @@ export default class PullRequests extends View {
         .child(v_flex().id("pr-list").absolute().inset_0().overflow_y_scroll()
           .children(rows.map((row, index) => this.row(row, index, rows, t, c, cols, paneList)))
           .when(!rows.length && Boolean(empty), (el) => el.child(div().flex_none().px(16).py(18).text_color(t.dim).child(empty)))
-          .when(stale > 0 && !needle && !merged, (el) => el.child(staleNote)))
+          .when(stale > 0 && !needle && !merged && !hiding, (el) => el.child(staleNote)))
         .child(Scrollbar.vertical("pr-list").absolute().inset_0()));
   }
 }

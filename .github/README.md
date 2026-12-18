@@ -23,7 +23,8 @@
 
 - **Stacks as trees.** PRs that build on each other nest under a "STACK OF n" badge.
 - **Status at a glance.** Review state, CI progress, merge queue, conflicts, unresolved threads and lines added and removed on every row.
-- **Tabs.** All, Ready, Draft and Merged. Ready is every PR that is not a draft.
+- **Tabs.** All, Ready, Draft, Merged and Hidden. Ready is every PR that is not a draft.
+- **Hide.** Hide a PR from its row for good. The Hidden tab lists them so you can bring one back.
 - **Merged.** A tab with your 25 most recently merged PRs.
 - **Fix.** Starts an agent on the PR's branch to get it mergeable. It reuses the worktree for that branch or makes one.
 - **Queue.** Submits a PR to the merge queue from its row after a confirm click. The row then says where it is in the queue.
@@ -108,7 +109,7 @@ if (shared("apps.open")) setShared("apps.open", null);
 
 ## Shortcuts
 
-Cmd+1 to Cmd+4 pick a tab while the app has the keyboard. Nothing else is bound by default. These commands work in `keys.json`:
+Cmd+1 to Cmd+5 pick a tab while the app has the keyboard. Nothing else is bound by default. These commands work in `keys.json`:
 
 | Command | What it does |
 | --- | --- |

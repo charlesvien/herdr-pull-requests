@@ -21,7 +21,7 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 
 **Inside the card, top to bottom.**
 
-- A 52px toolbar. On the left a segmented filter on the `raised` color: All, Ready, Draft, Merged. Each segment is 26px tall. All but Merged show a count. The last three carry a 14px icon: green (`ansi2`) for Ready, `muted` for Draft and purple (`ansi5`) for Merged. On the right a 280 by 30px search field and a 28px refresh button.
+- A 52px toolbar. On the left a segmented filter on the `raised` color: All, Ready, Draft, Merged, Hidden. Each segment is 26px tall. All but Merged show a count. The last four carry a 14px icon: green (`ansi2`) for Ready, purple (`ansi5`) for Merged and `muted` for Draft and Hidden. On the right a 280 by 30px search field and a 28px refresh button.
 - A 36px header row: TITLE, STATUS and UPDATED in 10.5px semibold `dim`, with a sort toggle on the far right.
 - The list, one 60px row per PR.
 
@@ -36,11 +36,11 @@ An app page inside Herdr that lists every pull request you have open on GitHub. 
 - A PR in the merge queue says so in that pill instead of "Ready", in cyan (`ansi6`): "Submitted to queue", "In merge queue", "Testing in queue" with a spinner or "Merging soon". Conflicts and failing checks still win.
 - An amber pill with a count when review threads are unresolved.
 - When it last changed: "30m ago".
-- Five actions in a 270px column: Fix, Queue, a terminal icon, copy and open.
+- Six actions in a 300px column: Fix, Queue, a terminal icon, copy, open and hide.
 
 Every pill uses the same recipe: its color for text, 35% alpha for the border and 12% alpha for the fill.
 
-At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no activity in 60 days are hidden" with a Show button.
+At the bottom, one quiet line when old PRs are folded away: "9 pull requests with no activity in 60 days are not shown" with a Show button.
 
 ## How it behaves
 
@@ -73,10 +73,11 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 **Finding things.**
 
 - The filter is exclusive and remembered. Ready means not a draft. Draft means a draft.
-- Cmd+1 to Cmd+4 pick the filter in toolbar order while the page has the keyboard, also while typing in search.
+- The eye-off button on a row hides that PR for good. It leaves All, Ready and Draft, their counts and the sidebar count. Hidden lists the hidden PRs that are still open. There the same button is an eye in `accent` and brings the PR back. Merged ignores hiding.
+- Cmd+1 to Cmd+5 pick the filter in toolbar order while the page has the keyboard, also while typing in search.
 - The sort toggle cycles Newest, Oldest and Updated. Stacks move as one.
 - Merged lists your 25 most recently merged PRs, newest merge first. Its rows have no checkbox, no status pills and no sort toggle. The time column is headed MERGED and says when each one merged. The only row actions are Copy and Open.
-- Search matches title, `repo#number`, `@author` and branch. It also searches the hidden old PRs.
+- Search matches title, `repo#number`, `@author` and branch. It also searches the old PRs that are folded away. On Hidden it searches the hidden PRs.
 - Esc in the search field leaves the field first.
 
 **Selecting and bulk comments.** Only PRs in one org can be selected: `PostHog` as shipped. If none of your PRs are in that org, the checkboxes and the bulk bar never appear.
@@ -128,8 +129,8 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - `github.js`: fetching open and merged PRs, the attention test and the stack order
 - `checkout.js`: finding the local repo, the worktree and the space for a branch
 - Commands: `pull-requests.refresh`, `.filter`, `.sort` and `.select`
-- It writes `shared("pull-requests.attention")` as `{ count, at }` after each fetch. The count is the open PRs with failing CI, changes requested or conflicts, leaving out old ones. The sidebar ignores a count older than 20 minutes.
-- Filter, sort and the show-old choice persist in `localStorage`.
+- It writes `shared("pull-requests.attention")` as `{ count, at }` after each fetch and each time a PR is hidden or brought back. The count is the open PRs with failing CI, changes requested or conflicts, leaving out hidden and old ones. `at` is the time of the fetch. The sidebar ignores a count older than 20 minutes.
+- Filter, sort, the show-old choice and the ids of hidden PRs persist in `localStorage`.
 
 **From `herdr`:** `exec`, `spaces`, `panes`, `focused`, `layout`, `window`, `theme`, `settings`, `props`, `shared`, `setShared`, `run`, `notify`, `knownAgents`, `checking`, `nextCommand`, `home`, `appHome`, `readTextFile`.
 
@@ -169,7 +170,9 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - Herdr runs the keys in `keys.json` before `on_key_down` hears them, and Cmd+1 to Cmd+9 select terminal tabs there. Bind the filter keys with `cx.bind_keys` under a `key_context` set on the page and handle them with `on_action`.
 - Skip the fetch while `checking()` is true.
 - Search can't order by merge time. Read the 50 most recently updated merged PRs, sort them by `mergedAt` and keep 25.
-- A merged PR has no checks, review or queue state. Never run the open-PR filters, Fix, Queue or the bulk actions on one.
+- A merged PR has no checks, review or queue state. Never run the open-PR filters, Fix, Queue, hide or the bulk actions on one.
+- Keep a hidden id until the person brings the PR back. A PR missing from one fetch is no reason to forget it.
+- `localStorage` belongs to one mod with one set of props, so the app page and a plain tab each keep their own hidden list.
 - Limits: 60 open PRs, 25 merged PRs, 50 review threads and 100 comments per PR, this computer only.
 
 ## Done when
@@ -182,5 +185,6 @@ At the bottom, one quiet line when old PRs are hidden: "9 pull requests with no 
 - With the sidebar hidden the title starts clear of the window buttons.
 - With no PR in the bot's org there is no checkbox anywhere.
 - A PR in the merge queue names its queue state in the checks pill and reads "Queued" on its button.
+- Hiding a PR moves it to Hidden and lowers the counts. It is still hidden after Herdr restarts. The eye button on Hidden puts it back.
 - Merged shows 25 rows, newest merge first, with no checkboxes.
 - Queue and the bulk buttons need two clicks. Copy needs one. A comment that fails leaves that PR selected.
