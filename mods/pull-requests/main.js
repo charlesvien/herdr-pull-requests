@@ -14,7 +14,7 @@ const FILTERS = [
 const SORTS = { newest: "Newest", oldest: "Oldest", updated: "Updated" };
 const KEY_CONTEXT = "PullRequests";
 const showAction = (filter) => `pull_requests_show_${filter.id}`;
-const FIX_TASK = (url) => `Get this pull request mergeable: ${url} Its branch is checked out here. Read the unresolved review threads, the failing CI checks and any conflicts with the base branch, then fix them. Stop before committing or pushing and tell me what you changed. Don't post anything on GitHub.`;
+const FIX_TASK = (url) => `/cgreen ${url}`;
 const BOT_OWNER = "PostHog";
 const BULK_ACTIONS = [
   { id: "stamp", label: "Stamp", icon: "stamp", comment: "@PostHog stamp" },
@@ -472,7 +472,7 @@ export default class PullRequests extends View {
       .child(h_flex().id(`fix-${pr.id}`).h(28).px(8).gap(6).flex_none().items_center().rounded(6).font_medium()
         .text_color(enabled ? t.foreground : t.dim)
         .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected)))
-        .tooltip(enabled ? "Start an agent that gets this PR mergeable" : "Nothing to fix")
+        .tooltip(enabled ? "Start an agent that runs /cgreen on this PR. It commits and pushes fixes until CI is green" : "Nothing to fix")
         .on_click((_e, cx) => {
           cx.stop_propagation();
           if (enabled) this.open(pr, cx, true);

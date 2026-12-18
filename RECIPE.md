@@ -62,7 +62,7 @@ At the bottom, one quiet line when old PRs are folded away: "9 pull requests wit
 
 **Row actions.**
 
-- Fix is lit when CI fails, changes were requested, the PR conflicts or threads are unresolved. It starts the first installed agent on the PR's branch with a task to get it mergeable. The task tells the agent to stop before committing or pushing.
+- Fix is lit when CI fails, changes were requested, the PR conflicts or threads are unresolved. It starts the first installed agent on the PR's branch and sends it `/cgreen <PR url>`. That is a Claude Code skill that fixes failing checks, bot review threads and conflicts, pushes and repeats until CI is green. It never replies and never merges. The agent commits and pushes without asking, so the tooltip says so.
 - Queue submits the PR to the merge queue by commenting on it: `/trunk merge` on `PostHog/posthog` as shipped. It is dim on drafts and on repos with no queue comment set.
 - Queue asks first. It turns solid and reads "Queue?" for 5 seconds. A second click posts. It reads "Queued" for as long as the PR is in the queue.
 - The terminal icon goes to the space on that branch or opens one.
