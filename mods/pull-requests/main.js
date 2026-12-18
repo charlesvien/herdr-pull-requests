@@ -364,10 +364,7 @@ export default class PullRequests extends View {
           else run("space.new", { folder: path });
           return;
         }
-        const launch = { folder: path, argv: await this.agentArgv(), task: FIX_TASK(pr.url) };
-        const name = `Fix #${pr.number}`;
-        if (space) run("tab.new", { ...launch, space: space.id, name });
-        else run("space.new", { ...launch, tab: name });
+        run("space.new", { folder: path, argv: await this.agentArgv(), task: FIX_TASK(pr.url), tab: `Fix #${pr.number}` });
       } catch (error) {
         notify({ title: `Couldn't open ${pr.repo}#${pr.number}`, body: String(error?.message ?? error), level: "error" });
       } finally {

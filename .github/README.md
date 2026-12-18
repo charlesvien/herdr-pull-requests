@@ -26,7 +26,7 @@
 - **Tabs.** All, Ready, Draft, Merged and Hidden. Ready is every PR that is not a draft.
 - **Hide.** Hide a PR from its row for good. The Hidden tab lists them so you can bring one back.
 - **Merged.** A tab with your 25 most recently merged PRs.
-- **Fix.** Starts an agent on the PR's branch that runs the `cgreen` skill: it pushes fixes until CI is green. It reuses the worktree for that branch or makes one.
+- **Fix.** Starts an agent in a new space on the PR's branch that runs the `cgreen` skill: it pushes fixes until CI is green. It reuses the worktree for that branch or makes one.
 - **Queue.** Submits a PR to the merge queue from its row after a confirm click. The row then says where it is in the queue.
 - **Jump to the branch.** The terminal button opens the space on that branch and shows when an agent is working there.
 - **Bulk bot comments.** On PRs in the PostHog org, select many and post a review bot command on all of them after a confirm click. Security review adds the `security-review` label instead. Other repos never show the checkboxes.
